@@ -1,0 +1,427 @@
+-- AI Plan Optimizer verified seed catalog
+-- USD, tax excluded. Last verified: 2026-07-24.
+
+insert into public.providers (
+  slug,
+  name,
+  homepage_url,
+  is_published
+)
+values
+  ('openai', 'OpenAI', 'https://openai.com', true),
+  ('anthropic', 'Anthropic', 'https://anthropic.com', true),
+  ('notion', 'Notion', 'https://notion.com', true),
+  ('slack', 'Slack', 'https://slack.com', true)
+on conflict (slug) do update
+set
+  name = excluded.name,
+  homepage_url = excluded.homepage_url,
+  is_published = excluded.is_published;
+
+insert into public.products (
+  provider_id,
+  slug,
+  name,
+  service_kind,
+  official_pricing_url,
+  pricing_notes,
+  last_verified_at,
+  is_published
+)
+select
+  providers.id,
+  seed.product_slug,
+  seed.product_name,
+  seed.service_kind,
+  seed.source_url,
+  seed.pricing_notes,
+  '2026-07-24 00:00:00+00'::timestamptz,
+  true
+from (
+  values
+    (
+      'openai',
+      'chatgpt',
+      'ChatGPT',
+      'subscription',
+      'https://help.openai.com/en/articles/6950777-what-is-chatgpt-plus',
+      'ChatGPT 구독과 API 사용료는 별도'
+    ),
+    (
+      'openai',
+      'openai-api',
+      'OpenAI API',
+      'text-api',
+      'https://developers.openai.com/api/docs/pricing',
+      '표준 처리·짧은 컨텍스트 기준'
+    ),
+    (
+      'openai',
+      'gpt-image',
+      'GPT Image',
+      'image-api',
+      'https://developers.openai.com/api/docs/guides/image-generation',
+      '이미지 출력 추정가, 입력 토큰 별도'
+    ),
+    (
+      'openai',
+      'sora-api',
+      'Sora API',
+      'video-api',
+      'https://developers.openai.com/api/docs/models/sora-2',
+      '지원 종료 일정은 공식 공지를 별도 확인'
+    ),
+    (
+      'anthropic',
+      'claude',
+      'Claude',
+      'subscription',
+      'https://claude.com/pricing',
+      'Claude 구독과 API 사용료는 별도'
+    ),
+    (
+      'anthropic',
+      'claude-api',
+      'Claude API',
+      'text-api',
+      'https://platform.claude.com/docs/en/about-claude/models/overview',
+      '표준 처리 기준'
+    ),
+    (
+      'notion',
+      'notion',
+      'Notion',
+      'saas',
+      'https://www.notion.com/pricing',
+      '사용자당 가격'
+    ),
+    (
+      'slack',
+      'slack',
+      'Slack',
+      'saas',
+      'https://slack.com/plans',
+      '활성 사용자 기준 과금'
+    )
+) as seed(
+  provider_slug,
+  product_slug,
+  product_name,
+  service_kind,
+  source_url,
+  pricing_notes
+)
+join public.providers
+  on providers.slug = seed.provider_slug
+on conflict (provider_id, slug) do update
+set
+  name = excluded.name,
+  service_kind = excluded.service_kind,
+  official_pricing_url = excluded.official_pricing_url,
+  pricing_notes = excluded.pricing_notes,
+  last_verified_at = excluded.last_verified_at,
+  is_published = excluded.is_published;
+
+insert into public.plans (
+  product_id,
+  slug,
+  name,
+  minimum_seats,
+  display_order,
+  is_published
+)
+select
+  products.id,
+  seed.plan_slug,
+  seed.plan_name,
+  seed.minimum_seats,
+  seed.display_order,
+  true
+from (
+  values
+    ('openai', 'chatgpt', 'plus', 'Plus', 1, 10),
+    ('openai', 'chatgpt', 'business', 'Business', 2, 20),
+    ('openai', 'openai-api', 'gpt-5-6-luna', 'GPT-5.6 Luna', 1, 10),
+    ('openai', 'openai-api', 'gpt-5-6-terra', 'GPT-5.6 Terra', 1, 20),
+    ('openai', 'openai-api', 'gpt-5-6-sol', 'GPT-5.6 Sol', 1, 30),
+    ('openai', 'gpt-image', 'gpt-image-2-medium', 'GPT Image 2 · 1024² 중간', 1, 10),
+    ('openai', 'sora-api', 'sora-2-720p', 'Sora 2 · 720p', 1, 10),
+    ('anthropic', 'claude', 'pro', 'Pro', 1, 10),
+    ('anthropic', 'claude', 'team-standard', 'Team Standard', 2, 20),
+    ('anthropic', 'claude-api', 'claude-opus-4-8', 'Claude Opus 4.8', 1, 10),
+    ('notion', 'notion', 'plus', 'Plus', 1, 10),
+    ('notion', 'notion', 'business', 'Business', 1, 20),
+    ('slack', 'slack', 'pro', 'Pro', 1, 10),
+    ('slack', 'slack', 'business-plus', 'Business+', 1, 20)
+) as seed(
+  provider_slug,
+  product_slug,
+  plan_slug,
+  plan_name,
+  minimum_seats,
+  display_order
+)
+join public.providers
+  on providers.slug = seed.provider_slug
+join public.products
+  on products.provider_id = providers.id
+ and products.slug = seed.product_slug
+on conflict (product_id, slug) do update
+set
+  name = excluded.name,
+  minimum_seats = excluded.minimum_seats,
+  display_order = excluded.display_order,
+  is_published = excluded.is_published;
+
+insert into public.pricing_rates (
+  plan_id,
+  rate_key,
+  label,
+  meter_key,
+  pricing_model,
+  billing_period,
+  currency,
+  market,
+  price_amount,
+  unit_quantity,
+  usage_unit,
+  effective_from,
+  official_source_url,
+  last_verified_at,
+  metadata,
+  is_published
+)
+select
+  plans.id,
+  seed.rate_key,
+  seed.rate_label,
+  seed.meter_key,
+  'per_unit',
+  seed.billing_period,
+  'USD',
+  'GLOBAL',
+  seed.price_amount,
+  seed.unit_quantity,
+  seed.usage_unit,
+  '2026-07-24 00:00:00+00'::timestamptz,
+  seed.source_url,
+  '2026-07-24 00:00:00+00'::timestamptz,
+  seed.metadata::jsonb,
+  true
+from (
+  values
+    (
+      'openai', 'chatgpt', 'plus', 'monthly', '월간 결제',
+      'seat', 'month', 20::numeric, 1::numeric, '사용자',
+      'https://help.openai.com/en/articles/6950777-what-is-chatgpt-plus',
+      '{"notes":"연간 결제 없음"}'
+    ),
+    (
+      'openai', 'chatgpt', 'business', 'monthly', '월간 결제',
+      'seat', 'month', 25::numeric, 1::numeric, '사용자',
+      'https://help.openai.com/en/articles/8792536-managing-billing-and-seats-in-chatgpt-business',
+      '{"secondary_amount_usd":20,"secondary_label":"연간 결제 시 월 환산","notes":"최소 2석"}'
+    ),
+    (
+      'openai', 'openai-api', 'gpt-5-6-luna', 'standard-input', '표준 입력',
+      'input_token', 'usage', 1::numeric, 1000000::numeric, '입력 1M 토큰',
+      'https://developers.openai.com/api/docs/pricing',
+      '{"secondary_amount_usd":6,"secondary_label":"출력 1M 토큰"}'
+    ),
+    (
+      'openai', 'openai-api', 'gpt-5-6-terra', 'standard-input', '표준 입력',
+      'input_token', 'usage', 2.5::numeric, 1000000::numeric, '입력 1M 토큰',
+      'https://developers.openai.com/api/docs/pricing',
+      '{"secondary_amount_usd":15,"secondary_label":"출력 1M 토큰"}'
+    ),
+    (
+      'openai', 'openai-api', 'gpt-5-6-sol', 'standard-input', '표준 입력',
+      'input_token', 'usage', 5::numeric, 1000000::numeric, '입력 1M 토큰',
+      'https://developers.openai.com/api/docs/pricing',
+      '{"secondary_amount_usd":30,"secondary_label":"출력 1M 토큰"}'
+    ),
+    (
+      'openai', 'gpt-image', 'gpt-image-2-medium', 'standard-image', '중간 품질 이미지',
+      'image', 'usage', 0.053::numeric, 1::numeric, '이미지 1장',
+      'https://developers.openai.com/api/docs/guides/image-generation',
+      '{"notes":"1024² 중간 품질 출력 추정가, 입력 토큰 별도"}'
+    ),
+    (
+      'openai', 'sora-api', 'sora-2-720p', 'standard-second', '720p 표준',
+      'video_second', 'usage', 0.1::numeric, 1::numeric, '생성 영상 1초',
+      'https://developers.openai.com/api/docs/models/sora-2',
+      '{"secondary_amount_usd":0.05,"secondary_label":"Batch 초당 단가"}'
+    ),
+    (
+      'anthropic', 'claude', 'pro', 'monthly', '월간 결제',
+      'seat', 'month', 20::numeric, 1::numeric, '사용자',
+      'https://claude.com/pricing',
+      '{"secondary_amount_usd":16.6667,"secondary_label":"연간 $200의 월 환산"}'
+    ),
+    (
+      'anthropic', 'claude', 'team-standard', 'monthly', '월간 결제',
+      'seat', 'month', 25::numeric, 1::numeric, '사용자',
+      'https://support.claude.com/en/articles/9266767-what-is-the-team-plan',
+      '{"secondary_amount_usd":20,"secondary_label":"연간 결제 시 월 환산","notes":"최소 2석"}'
+    ),
+    (
+      'anthropic', 'claude-api', 'claude-opus-4-8', 'standard-input', '표준 입력',
+      'input_token', 'usage', 5::numeric, 1000000::numeric, '입력 1M 토큰',
+      'https://platform.claude.com/docs/en/about-claude/models/overview',
+      '{"secondary_amount_usd":25,"secondary_label":"출력 1M 토큰"}'
+    ),
+    (
+      'notion', 'notion', 'plus', 'monthly', '월간 결제',
+      'seat', 'month', 12::numeric, 1::numeric, '사용자',
+      'https://www.notion.com/pricing',
+      '{"secondary_amount_usd":10,"secondary_label":"연간 결제 시 월 환산"}'
+    ),
+    (
+      'notion', 'notion', 'business', 'monthly', '월간 결제',
+      'seat', 'month', 24::numeric, 1::numeric, '사용자',
+      'https://www.notion.com/pricing',
+      '{"secondary_amount_usd":20,"secondary_label":"연간 결제 시 월 환산"}'
+    ),
+    (
+      'slack', 'slack', 'pro', 'monthly', '월간 결제',
+      'seat', 'month', 8.75::numeric, 1::numeric, '사용자',
+      'https://slack.com/plans',
+      '{"secondary_amount_usd":7.25,"secondary_label":"연간 결제 시 월 환산"}'
+    ),
+    (
+      'slack', 'slack', 'business-plus', 'monthly', '월간 결제',
+      'seat', 'month', 18::numeric, 1::numeric, '사용자',
+      'https://slack.com/plans',
+      '{"secondary_amount_usd":15,"secondary_label":"연간 결제 시 월 환산"}'
+    )
+) as seed(
+  provider_slug,
+  product_slug,
+  plan_slug,
+  rate_key,
+  rate_label,
+  meter_key,
+  billing_period,
+  price_amount,
+  unit_quantity,
+  usage_unit,
+  source_url,
+  metadata
+)
+join public.providers
+  on providers.slug = seed.provider_slug
+join public.products
+  on products.provider_id = providers.id
+ and products.slug = seed.product_slug
+join public.plans
+  on plans.product_id = products.id
+ and plans.slug = seed.plan_slug
+on conflict on constraint pricing_rates_version_key do update
+set
+  label = excluded.label,
+  price_amount = excluded.price_amount,
+  unit_quantity = excluded.unit_quantity,
+  usage_unit = excluded.usage_unit,
+  official_source_url = excluded.official_source_url,
+  last_verified_at = excluded.last_verified_at,
+  metadata = excluded.metadata,
+  is_published = excluded.is_published;
+
+insert into public.pricing_verifications (
+  product_id,
+  plan_id,
+  pricing_rate_id,
+  status,
+  verified_at,
+  official_source_url,
+  notes,
+  is_published
+)
+select
+  products.id,
+  plans.id,
+  pricing_rates.id,
+  'verified',
+  '2026-07-24 00:00:00+00'::timestamptz,
+  pricing_rates.official_source_url,
+  'Official price page checked for the 2026-07-24 catalog seed.',
+  true
+from public.pricing_rates
+join public.plans
+  on plans.id = pricing_rates.plan_id
+join public.products
+  on products.id = plans.product_id
+where pricing_rates.effective_from = '2026-07-24 00:00:00+00'::timestamptz
+  and not exists (
+    select 1
+    from public.pricing_verifications existing
+    where existing.pricing_rate_id = pricing_rates.id
+      and existing.verified_at = '2026-07-24 00:00:00+00'::timestamptz
+  );
+
+insert into public.pricing_changes (
+  product_id,
+  plan_id,
+  change_type,
+  summary,
+  previous_values,
+  new_values,
+  effective_at,
+  verified_at,
+  official_source_url,
+  is_published
+)
+select
+  products.id,
+  plans.id,
+  seed.change_type,
+  seed.summary,
+  seed.previous_values::jsonb,
+  seed.new_values::jsonb,
+  seed.effective_at::timestamptz,
+  '2026-07-24 00:00:00+00'::timestamptz,
+  seed.source_url,
+  true
+from (
+  values
+    (
+      'openai', 'chatgpt', 'business', 'price_decrease',
+      'ChatGPT Business 표준 좌석 월 가격 $5 인하',
+      '{"monthly":30,"annual_monthly_equivalent":25}',
+      '{"monthly":25,"annual_monthly_equivalent":20}',
+      '2026-04-02 00:00:00+00',
+      'https://help.openai.com/en/articles/8792536-managing-billing-and-seats-in-chatgpt-business'
+    ),
+    (
+      'slack', 'slack', 'business-plus', 'price_increase',
+      'Slack Business+ 표준 가격 인상',
+      '{"monthly":15,"annual_monthly_equivalent":12.5}',
+      '{"monthly":18,"annual_monthly_equivalent":15}',
+      '2025-06-17 00:00:00+00',
+      'https://slack.com/plans'
+    )
+) as seed(
+  provider_slug,
+  product_slug,
+  plan_slug,
+  change_type,
+  summary,
+  previous_values,
+  new_values,
+  effective_at,
+  source_url
+)
+join public.providers
+  on providers.slug = seed.provider_slug
+join public.products
+  on products.provider_id = providers.id
+ and products.slug = seed.product_slug
+join public.plans
+  on plans.product_id = products.id
+ and plans.slug = seed.plan_slug
+where not exists (
+  select 1
+  from public.pricing_changes existing
+  where existing.product_id = products.id
+    and existing.summary = seed.summary
+);

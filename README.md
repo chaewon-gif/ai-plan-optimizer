@@ -1,0 +1,37 @@
+# AI Plan Optimizer
+
+AI·SaaS 구독, API 토큰, 이미지·영상 생성, 중복 SaaS 기능과 연간
+결제의 손익분기점을 계산하는 Next.js App Router 웹앱입니다.
+
+## 로컬 실행
+
+```bash
+npm install
+npm run dev
+```
+
+## Supabase 연결
+
+1. Supabase 프로젝트를 만듭니다.
+2. `supabase/migrations/202607240001_initial_schema.sql`을 적용합니다.
+3. `supabase/seed.sql`을 실행해 2026-07-24 검증 가격과 변경 이력을
+   넣습니다.
+4. `.env.example`을 `.env.local`로 복사하고 프로젝트 URL과 anon key를
+   입력합니다.
+5. 저장 기능을 사용하려면 Supabase Auth에서 Anonymous Sign-ins를
+   활성화합니다.
+
+환경변수가 없거나 Supabase에 연결할 수 없을 때는
+`lib/pricing-data.ts`의 마지막 검증일과 공식 출처가 포함된 기본 데이터로
+계산기가 계속 동작합니다. 연결 후에는 `pricing_catalog_view`의 공개 가격을
+우선 사용합니다.
+
+## 검증
+
+```bash
+npm run build
+npm test
+```
+
+가격 데이터는 세전 USD 기준이며, 구매 직전에 각 항목의 공식 가격표 링크를
+다시 확인해야 합니다.
