@@ -1,5 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
+
+import { AdSenseScript } from "@/components/ads/AdSenseScript";
+
 import "./globals.css";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -54,6 +57,9 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="ko">
+      <head>
+        <AdSenseScript />
+      </head>
       <body>{children}</body>
     </html>
   );

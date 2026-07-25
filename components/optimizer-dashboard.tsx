@@ -44,6 +44,13 @@ import {
   teamPlanComparison,
   tokenPortfolioCost,
 } from "@/lib/calculations.mjs";
+import { ArticleAd } from "@/components/ads/ArticleAd";
+import { BottomAd } from "@/components/ads/BottomAd";
+import { ResultAd } from "@/components/ads/ResultAd";
+import {
+  CalculatorGuide,
+  type CalculatorGuideView,
+} from "@/components/calculator-guide";
 import {
   CATEGORY_LABELS,
   FALLBACK_PRICES,
@@ -62,6 +69,18 @@ type ViewKey =
   | "stack"
   | "annual"
   | "sources";
+
+const CALCULATOR_VIEWS: CalculatorGuideView[] = [
+  "compare",
+  "tokens",
+  "media",
+  "stack",
+  "annual",
+];
+
+function isCalculatorView(view: ViewKey): view is CalculatorGuideView {
+  return CALCULATOR_VIEWS.includes(view as CalculatorGuideView);
+}
 
 type NavItem = {
   id: ViewKey;
@@ -1086,6 +1105,12 @@ function MediaView() {
             </div>
           </div>
         </section>
+
+        <Insight title="결과 해석" icon={TrendingDown}>
+          현재 조건에서는 프로젝트당 {formatUsd(result.total)}, 월{" "}
+          {formatUsd(monthlyTotal)}가 예상됩니다. 재시도율이 10%p 오를
+          때마다 이미지와 영상 생성 횟수도 같은 비율로 늘어납니다.
+        </Insight>
       </aside>
     </div>
   );
@@ -1264,6 +1289,12 @@ function StackView() {
             </div>
           )}
         </section>
+
+        <Insight title="결과 해석" icon={TrendingDown}>
+          {result.duplicateCost > 0
+            ? `현재 월 비용 중 ${formatUsd(result.duplicateCost)}가 겹치는 기능에 배분된 것으로 추정됩니다. 실제 절감액은 해지 후에도 필수 기능이 유지되는지 확인한 뒤 결정하세요.`
+            : "선택한 도구 사이에 설명 가능한 중복 비용이 없습니다. 기능 품질과 계약 조건은 별도로 비교하세요."}
+        </Insight>
       </aside>
     </div>
   );
@@ -1578,6 +1609,8 @@ function SourcesView({
         </div>
       </section>
 
+      <ArticleAd className="my-1" />
+
       <section className="panel">
         <SectionTitle
           icon={History}
@@ -1627,6 +1660,69 @@ function DashboardLogo() {
         </span>
       </span>
     </div>
+  );
+}
+
+function RelatedCalculators({
+  activeView,
+  onSelect,
+}: {
+  activeView: ViewKey;
+  onSelect: (view: ViewKey) => void;
+}) {
+  const related = NAV_ITEMS.filter(
+    (item) => item.id !== activeView && item.id !== "sources",
+  ).slice(0, 3);
+
+  return (
+    <section
+      aria-labelledby="related-calculators-title"
+      className="mt-5 rounded-[22px] border border-[#dfe5df] bg-[#eef3ef] p-5 sm:p-6"
+    >
+      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
+        <div>
+          <p className="text-[10px] font-bold tracking-[0.16em] text-[#7e8c83]">
+            RELATED CALCULATORS
+          </p>
+          <h2
+            id="related-calculators-title"
+            className="mt-1 text-lg font-extrabold tracking-[-0.03em] text-[#17221c]"
+          >
+            다음 비용도 이어서 확인하세요
+          </h2>
+        </div>
+        <p className="text-[11px] text-[#7b877f]">
+          입력값은 계산기별로 유지됩니다.
+        </p>
+      </div>
+
+      <div className="mt-4 grid gap-3 md:grid-cols-3">
+        {related.map((item) => {
+          const Icon = item.icon;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => onSelect(item.id)}
+              className="group flex items-center gap-3 rounded-2xl border border-[#dbe3dc] bg-white p-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-[#9bc9aa] hover:shadow-md"
+            >
+              <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-[#ecf8f0] text-[#347a4f]">
+                <Icon className="size-4" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-xs font-bold text-[#2b3931]">
+                  {item.label}
+                </span>
+                <span className="mt-1 block text-[10px] text-[#89948d]">
+                  {item.eyebrow}
+                </span>
+              </span>
+              <ChevronRight className="size-4 text-[#9ba69f] transition group-hover:translate-x-0.5 group-hover:text-[#347a4f]" />
+            </button>
+          );
+        })}
+      </div>
+    </section>
   );
 }
 
@@ -1910,6 +2006,20 @@ export function OptimizerDashboard() {
           {activeView === "sources" ? (
             <SourcesView prices={prices} dataMode={dataMode} />
           ) : null}
+
+          {isCalculatorView(activeView) ? (
+            <>
+              <ResultAd className="mt-5" />
+              <CalculatorGuide view={activeView} />
+            </>
+          ) : null}
+
+          <BottomAd className="mt-8" />
+
+          <RelatedCalculators
+            activeView={activeView}
+            onSelect={setActiveView}
+          />
 
           <footer className="mt-10 flex flex-col gap-3 border-t border-[#dfe5df] pt-5 text-[10px] leading-5 text-[#89948d] sm:flex-row sm:items-center sm:justify-between">
             <p>

@@ -26,6 +26,21 @@ npm run dev
 계산기가 계속 동작합니다. 연결 후에는 `pricing_catalog_view`의 공개 가격을
 우선 사용합니다.
 
+## Google AdSense 연결
+
+`.env.local`에 승인된 AdSense 게시자 ID와 위치별 광고 단위 ID를 입력합니다.
+
+- `NEXT_PUBLIC_ADSENSE_CLIENT`: `ca-pub-...` 형식의 게시자 ID
+- `NEXT_PUBLIC_ADSENSE_RESULT_SLOT`: 계산 결과 다음 반응형 광고
+- `NEXT_PUBLIC_ADSENSE_ARTICLE_SLOT`: 긴 상세 설명 중간 광고
+- `NEXT_PUBLIC_ADSENSE_BOTTOM_SLOT`: 관련 계산기 위 반응형 광고
+- `NEXT_PUBLIC_ADSENSE_MULTIPLEX_SLOT`: 하단 Multiplex 전용 광고 단위
+- `NEXT_PUBLIC_ADSENSE_BOTTOM_FORMAT`: `responsive` 또는 `multiplex`
+
+게시자 ID나 해당 위치의 슬롯 ID가 비어 있으면 광고 컴포넌트는 아무 공간도
+차지하지 않습니다. 하단을 Multiplex로 운영할 때는 AdSense에서 생성한
+Multiplex 전용 슬롯 ID를 함께 입력해야 합니다.
+
 ## 검증
 
 ```bash
