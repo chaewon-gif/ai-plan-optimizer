@@ -36,6 +36,8 @@ test("server-renders the optimizer product shell", async () => {
   assert.match(html, /플랜 비교 결과를 읽는 방법/);
   assert.match(html, /다음 비용도 이어서 확인하세요/);
   assert.match(html, /마지막 가격 검증/);
+  assert.match(html, /aria-label="시나리오"/);
+  assert.match(html, /aria-label="시나리오 저장"/);
   assert.doesNotMatch(html, /adsbygoogle/);
   assert.doesNotMatch(html, /codex-preview|Your site is taking shape/i);
 });

@@ -12,6 +12,7 @@ import {
   ExternalLink,
   FileStack,
   Film,
+  FolderClock,
   Gauge,
   History,
   Layers3,
@@ -51,6 +52,7 @@ import {
   CalculatorGuide,
   type CalculatorGuideView,
 } from "@/components/calculator-guide";
+import { ScenarioWorkspace } from "@/components/scenarios/ScenarioWorkspace";
 import {
   CATEGORY_LABELS,
   FALLBACK_PRICES,
@@ -60,6 +62,30 @@ import {
   type PriceCategory,
   type PriceRecord,
 } from "@/lib/pricing-data";
+import {
+  CALCULATION_ENGINE_VERSION,
+  SCENARIO_SCHEMA_VERSION,
+  calculateScenario,
+  cloneSerializable,
+  createPriceSnapshot,
+  mergeKnownShape,
+  normalizeSavedScenario,
+  sanitizeScenarioInputs,
+  toJsonSafe,
+  toggleScenarioSelection,
+} from "@/lib/scenarios.mjs";
+import {
+  DEFAULT_WORKSPACE_INPUTS,
+  type AnnualInputs,
+  type CalculatorInputMap,
+  type CalculatorType,
+  type CompareInputs,
+  type MediaInputs,
+  type SavedScenario,
+  type StackInputs,
+  type TokensInputs,
+  type WorkspaceInputs,
+} from "@/lib/scenario-types";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 
 type ViewKey =
@@ -87,16 +113,6 @@ type NavItem = {
   label: string;
   eyebrow: string;
   icon: ComponentType<{ className?: string }>;
-};
-
-type ToolItem = {
-  id: string;
-  name: string;
-  description: string;
-  price: number;
-  selected: boolean;
-  features: string[];
-  color: string;
 };
 
 const NAV_ITEMS: NavItem[] = [
@@ -135,45 +151,6 @@ const NAV_ITEMS: NavItem[] = [
     label: "가격 데이터",
     eyebrow: "출처 · 변경 이력",
     icon: Database,
-  },
-];
-
-const DEFAULT_TOOLS: ToolItem[] = [
-  {
-    id: "chatgpt-business",
-    name: "ChatGPT Business",
-    description: "AI 업무 · 데이터 분석",
-    price: 25,
-    selected: true,
-    features: ["AI 작성", "파일 분석", "데이터 분석", "검색"],
-    color: "#70d7a0",
-  },
-  {
-    id: "claude-team",
-    name: "Claude Team",
-    description: "AI 업무 · 프로젝트",
-    price: 25,
-    selected: true,
-    features: ["AI 작성", "파일 분석", "프로젝트", "검색"],
-    color: "#f0a66a",
-  },
-  {
-    id: "notion-business",
-    name: "Notion Business",
-    description: "문서 · 프로젝트 · AI",
-    price: 24,
-    selected: true,
-    features: ["문서", "프로젝트", "AI 작성", "검색"],
-    color: "#8ea8ff",
-  },
-  {
-    id: "slack-business-plus",
-    name: "Slack Business+",
-    description: "메시징 · 미팅 · AI 검색",
-    price: 18,
-    selected: true,
-    features: ["메시징", "미팅", "파일 분석", "검색"],
-    color: "#c6a7f7",
   },
 ];
 
@@ -256,7 +233,15 @@ function NumberField({
           max={max}
           step={step}
           value={value}
-          onChange={(event) => onChange(Number(event.target.value))}
+          onChange={(event) => {
+            const parsed = Number(event.target.value);
+            if (!Number.isFinite(parsed)) return;
+            const bounded = Math.min(
+              max ?? Number.POSITIVE_INFINITY,
+              Math.max(min, parsed),
+            );
+            onChange(bounded);
+          }}
           className="min-w-0 flex-1 bg-transparent text-[15px] font-semibold tabular-nums text-[#17221c] outline-none"
         />
         {suffix ? (
@@ -368,20 +353,43 @@ function Insight({
   );
 }
 
-function CompareView() {
-  const [members, setMembers] = useState(5);
-  const [personalSeatPrice, setPersonalSeatPrice] = useState(24);
-  const [teamBasePrice, setTeamBasePrice] = useState(60);
-  const [teamIncludedSeats, setTeamIncludedSeats] = useState(3);
-  const [teamAdditionalSeatPrice, setTeamAdditionalSeatPrice] = useState(15);
-  const [teamMinimumSeats, setTeamMinimumSeats] = useState(3);
-
-  const [apiMembers, setApiMembers] = useState(8);
-  const [seatPrice, setSeatPrice] = useState(20);
-  const [requestsPerMember, setRequestsPerMember] = useState(600);
-  const [inputTokens, setInputTokens] = useState(1200);
-  const [outputTokens, setOutputTokens] = useState(450);
-  const [premiumShare, setPremiumShare] = useState(20);
+function CompareView({
+  inputs,
+  onChange,
+}: {
+  inputs: CompareInputs;
+  onChange: (inputs: CompareInputs) => void;
+}) {
+  const {
+    members,
+    personalSeatPrice,
+    teamBasePrice,
+    teamIncludedSeats,
+    teamAdditionalSeatPrice,
+    teamMinimumSeats,
+    apiMembers,
+    seatPrice,
+    requestsPerMember,
+    inputTokens,
+    outputTokens,
+    premiumShare,
+  } = inputs;
+  const update =
+    <K extends keyof CompareInputs>(key: K) =>
+    (value: CompareInputs[K]) =>
+      onChange({ ...inputs, [key]: value });
+  const setMembers = update("members");
+  const setPersonalSeatPrice = update("personalSeatPrice");
+  const setTeamBasePrice = update("teamBasePrice");
+  const setTeamIncludedSeats = update("teamIncludedSeats");
+  const setTeamAdditionalSeatPrice = update("teamAdditionalSeatPrice");
+  const setTeamMinimumSeats = update("teamMinimumSeats");
+  const setApiMembers = update("apiMembers");
+  const setSeatPrice = update("seatPrice");
+  const setRequestsPerMember = update("requestsPerMember");
+  const setInputTokens = update("inputTokens");
+  const setOutputTokens = update("outputTokens");
+  const setPremiumShare = update("premiumShare");
 
   const team = useMemo(
     () =>
@@ -702,12 +710,22 @@ function CompareView() {
   );
 }
 
-function TokensView() {
-  const [inputMillions, setInputMillions] = useState(80);
-  const [outputMillions, setOutputMillions] = useState(20);
-  const [selectedModels, setSelectedModels] = useState(
-    MODEL_RATES.map((model) => model.id),
-  );
+function TokensView({
+  inputs,
+  onChange,
+}: {
+  inputs: TokensInputs;
+  onChange: (inputs: TokensInputs) => void;
+}) {
+  const {
+    inputMillions,
+    outputMillions,
+    selectedModelIds: selectedModels,
+  } = inputs;
+  const setInputMillions = (value: number) =>
+    onChange({ ...inputs, inputMillions: value });
+  const setOutputMillions = (value: number) =>
+    onChange({ ...inputs, outputMillions: value });
 
   const results = useMemo(
     () =>
@@ -737,13 +755,12 @@ function TokensView() {
   };
 
   const toggleModel = (id: string) => {
-    setSelectedModels((current) =>
-      current.includes(id)
-        ? current.length > 1
-          ? current.filter((modelId) => modelId !== id)
-          : current
-        : [...current, id],
-    );
+    const selectedModelIds = selectedModels.includes(id)
+      ? selectedModels.length > 1
+        ? selectedModels.filter((modelId) => modelId !== id)
+        : selectedModels
+      : [...selectedModels, id];
+    onChange({ ...inputs, selectedModelIds });
   };
 
   return (
@@ -928,14 +945,33 @@ function TokensView() {
   );
 }
 
-function MediaView() {
-  const [projects, setProjects] = useState(4);
-  const [imageCount, setImageCount] = useState(20);
-  const [imagePrice, setImagePrice] = useState(0.053);
-  const [videoCount, setVideoCount] = useState(3);
-  const [secondsPerVideo, setSecondsPerVideo] = useState(8);
-  const [videoRate, setVideoRate] = useState(0.1);
-  const [retryRate, setRetryRate] = useState(0.25);
+function MediaView({
+  inputs,
+  onChange,
+}: {
+  inputs: MediaInputs;
+  onChange: (inputs: MediaInputs) => void;
+}) {
+  const {
+    projects,
+    imageCount,
+    imagePrice,
+    videoCount,
+    secondsPerVideo,
+    videoRate,
+    retryRate,
+  } = inputs;
+  const update =
+    <K extends keyof MediaInputs>(key: K) =>
+    (value: MediaInputs[K]) =>
+      onChange({ ...inputs, [key]: value });
+  const setProjects = update("projects");
+  const setImageCount = update("imageCount");
+  const setImagePrice = update("imagePrice");
+  const setVideoCount = update("videoCount");
+  const setSecondsPerVideo = update("secondsPerVideo");
+  const setVideoRate = update("videoRate");
+  const setRetryRate = update("retryRate");
 
   const result = useMemo(
     () =>
@@ -1116,24 +1152,33 @@ function MediaView() {
   );
 }
 
-function StackView() {
-  const [tools, setTools] = useState(DEFAULT_TOOLS);
+function StackView({
+  inputs,
+  onChange,
+}: {
+  inputs: StackInputs;
+  onChange: (inputs: StackInputs) => void;
+}) {
+  const tools = inputs.tools;
 
   const result = useMemo(() => duplicateFeatureCost(tools), [tools]);
   const selectedCount = tools.filter((tool) => tool.selected).length;
 
   const toggleTool = (id: string) => {
-    setTools((current) =>
-      current.map((tool) =>
+    onChange({
+      tools: tools.map((tool) =>
         tool.id === id ? { ...tool, selected: !tool.selected } : tool,
       ),
-    );
+    });
   };
 
   const updateToolPrice = (id: string, price: number) => {
-    setTools((current) =>
-      current.map((tool) => (tool.id === id ? { ...tool, price } : tool)),
-    );
+    const boundedPrice = Number.isFinite(price) ? Math.max(0, price) : 0;
+    onChange({
+      tools: tools.map((tool) =>
+        tool.id === id ? { ...tool, price: boundedPrice } : tool,
+      ),
+    });
   };
 
   return (
@@ -1300,11 +1345,22 @@ function StackView() {
   );
 }
 
-function AnnualView() {
-  const [monthlyPrice, setMonthlyPrice] = useState(24);
-  const [annualPrice, setAnnualPrice] = useState(240);
-  const [switchingCost, setSwitchingCost] = useState(0);
-  const [seats, setSeats] = useState(5);
+function AnnualView({
+  inputs,
+  onChange,
+}: {
+  inputs: AnnualInputs;
+  onChange: (inputs: AnnualInputs) => void;
+}) {
+  const { monthlyPrice, annualPrice, switchingCost, seats } = inputs;
+  const update =
+    <K extends keyof AnnualInputs>(key: K) =>
+    (value: AnnualInputs[K]) =>
+      onChange({ ...inputs, [key]: value });
+  const setMonthlyPrice = update("monthlyPrice");
+  const setAnnualPrice = update("annualPrice");
+  const setSwitchingCost = update("switchingCost");
+  const setSeats = update("seats");
 
   const result = useMemo(
     () =>
@@ -1730,8 +1786,17 @@ export function OptimizerDashboard() {
   const [activeView, setActiveView] = useState<ViewKey>("compare");
   const [prices, setPrices] = useState<PriceRecord[]>(FALLBACK_PRICES);
   const [dataMode, setDataMode] = useState<"fallback" | "supabase">("fallback");
+  const [workspaceInputs, setWorkspaceInputs] = useState<WorkspaceInputs>(() =>
+    cloneSerializable(DEFAULT_WORKSPACE_INPUTS),
+  );
+  const [scenarios, setScenarios] = useState<SavedScenario[]>([]);
+  const [scenarioLoading, setScenarioLoading] = useState(false);
+  const [scenarioSaving, setScenarioSaving] = useState(false);
+  const [scenarioPanelOpen, setScenarioPanelOpen] = useState(false);
+  const [selectedScenarioIds, setSelectedScenarioIds] = useState<string[]>([]);
   const [toast, setToast] = useState<string | null>(null);
   const copy = VIEW_COPY[activeView];
+  const scenarioConnected = Boolean(getSupabaseBrowserClient());
 
   useEffect(() => {
     const client = getSupabaseBrowserClient();
@@ -1790,38 +1855,337 @@ export function OptimizerDashboard() {
     return () => window.clearTimeout(timeout);
   }, [toast]);
 
+  const updateCalculatorInputs = <K extends CalculatorType>(
+    calculatorType: K,
+    inputs: CalculatorInputMap[K],
+  ) => {
+    setWorkspaceInputs((current) => ({
+      ...current,
+      [calculatorType]: inputs,
+    }));
+  };
+
+  const ensureScenarioUser = async (
+    client: NonNullable<ReturnType<typeof getSupabaseBrowserClient>>,
+  ) => {
+    const userResult = await client.auth.getUser();
+    if (userResult.data.user) return userResult.data.user;
+
+    const anonymous = await client.auth.signInAnonymously();
+    if (anonymous.error || !anonymous.data.user) {
+      throw new Error(
+        "Supabase에서 익명 로그인을 활성화한 뒤 다시 시도해 주세요.",
+      );
+    }
+    return anonymous.data.user;
+  };
+
+  const insertScenarioRow = async (
+    client: NonNullable<ReturnType<typeof getSupabaseBrowserClient>>,
+    fullPayload: Record<string, unknown>,
+    fallbackPayload: Record<string, unknown>,
+  ) => {
+    const firstAttempt = await client
+      .from("saved_scenarios")
+      .insert(fullPayload);
+    if (!firstAttempt.error) return null;
+
+    const missingExtendedColumns =
+      ["42703", "PGRST204"].includes(firstAttempt.error.code ?? "") ||
+      /price_snapshot|calculation_engine_version|scenario_schema_version|summary/i.test(
+        firstAttempt.error.message,
+      );
+    if (!missingExtendedColumns) return firstAttempt.error;
+
+    const fallbackAttempt = await client
+      .from("saved_scenarios")
+      .insert(fallbackPayload);
+    return fallbackAttempt.error;
+  };
+
+  const loadScenarios = async () => {
+    const client = getSupabaseBrowserClient();
+    if (!client) {
+      setScenarios([]);
+      return;
+    }
+
+    setScenarioLoading(true);
+    try {
+      const user = await ensureScenarioUser(client);
+      const { data, error } = await client
+        .from("saved_scenarios")
+        .select("*")
+        .eq("user_id", user.id)
+        .order("updated_at", { ascending: false });
+
+      if (error) {
+        setToast("저장된 시나리오를 불러오지 못했습니다.");
+        return;
+      }
+
+      const normalized = (data ?? [])
+        .map((row) => normalizeSavedScenario(row) as SavedScenario)
+        .filter((scenario) =>
+          CALCULATOR_VIEWS.includes(
+            scenario.calculatorType as CalculatorGuideView,
+          ),
+        );
+      setScenarios(normalized);
+      setSelectedScenarioIds((current) =>
+        current.filter((id) =>
+          normalized.some((scenario) => scenario.id === id),
+        ),
+      );
+    } catch (error) {
+      setToast(
+        error instanceof Error
+          ? error.message
+          : "시나리오 보관함을 열지 못했습니다.",
+      );
+    } finally {
+      setScenarioLoading(false);
+    }
+  };
+
+  const openScenarioWorkspace = () => {
+    setScenarioPanelOpen(true);
+    void loadScenarios();
+  };
+
   const saveScenario = async () => {
+    if (!isCalculatorView(activeView)) {
+      setToast("계산기 화면에서만 시나리오를 저장할 수 있습니다.");
+      return;
+    }
+    if (scenarioSaving) return;
+
     const client = getSupabaseBrowserClient();
     if (!client) {
       setToast("Supabase 환경변수를 연결하면 시나리오를 저장할 수 있습니다.");
       return;
     }
 
-    const userResult = await client.auth.getUser();
-    let user = userResult.data.user;
+    setScenarioSaving(true);
+    try {
+      const user = await ensureScenarioUser(client);
+      const calculatorType = activeView as CalculatorType;
+      const inputs = cloneSerializable(workspaceInputs[calculatorType]);
+      const calculation = calculateScenario(
+        calculatorType,
+        inputs,
+        MODEL_RATES,
+      );
+      const capturedAt = new Date().toISOString();
+      const priceSnapshot = createPriceSnapshot({
+        mode: dataMode,
+        verifiedAt: LAST_VERIFIED_AT,
+        capturedAt,
+        prices,
+        calculatorType,
+        inputs,
+        modelRates: MODEL_RATES,
+      });
+      const navLabel =
+        NAV_ITEMS.find((item) => item.id === calculatorType)?.label ??
+        "계산";
+      const dateLabel = new Intl.DateTimeFormat("ko-KR", {
+        month: "numeric",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      }).format(new Date(capturedAt));
+      const name = `${navLabel} · ${dateLabel}`;
+      const results = toJsonSafe({
+        ...calculation.details,
+        summary: calculation.summary,
+        priceSnapshot,
+        calculationEngineVersion: CALCULATION_ENGINE_VERSION,
+        scenarioSchemaVersion: SCENARIO_SCHEMA_VERSION,
+      });
+      const fallbackPayload = {
+        user_id: user.id,
+        name,
+        calculator_type: calculatorType,
+        inputs: toJsonSafe(inputs),
+        results,
+        currency: "USD",
+        calculated_at: capturedAt,
+      };
+      const fullPayload = {
+        ...fallbackPayload,
+        summary: calculation.summary,
+        price_snapshot: priceSnapshot,
+        calculation_engine_version: CALCULATION_ENGINE_VERSION,
+        scenario_schema_version: SCENARIO_SCHEMA_VERSION,
+        price_snapshot_captured_at: capturedAt,
+      };
+      const error = await insertScenarioRow(
+        client,
+        fullPayload,
+        fallbackPayload,
+      );
 
-    if (!user) {
-      const anonymous = await client.auth.signInAnonymously();
-      user = anonymous.data.user;
-      if (anonymous.error || !user) {
-        setToast("Supabase에서 익명 로그인을 활성화한 뒤 다시 저장해 주세요.");
+      if (error) {
+        setToast(
+          "저장하지 못했습니다. Supabase 마이그레이션과 권한을 확인해 주세요.",
+        );
         return;
       }
+
+      setToast("입력·결과·가격 버전을 함께 저장했습니다.");
+      setScenarioPanelOpen(true);
+      await loadScenarios();
+    } catch (error) {
+      setToast(
+        error instanceof Error
+          ? error.message
+          : "시나리오를 저장하지 못했습니다.",
+      );
+    } finally {
+      setScenarioSaving(false);
+    }
+  };
+
+  const restoreScenario = (scenario: SavedScenario) => {
+    const calculatorType = scenario.calculatorType;
+    if (!CALCULATOR_VIEWS.includes(calculatorType)) {
+      setToast("지원하지 않는 이전 시나리오입니다.");
+      return;
     }
 
-    const { error } = await client.from("saved_scenarios").insert({
-      user_id: user.id,
-      name: `${NAV_ITEMS.find((item) => item.id === activeView)?.label} 시나리오`,
-      calculator_type: activeView,
-      inputs: { view: activeView, captured_at: new Date().toISOString() },
-      results: { pricing_snapshot_date: LAST_VERIFIED_AT },
-    });
-
+    const restored = sanitizeScenarioInputs(
+      calculatorType,
+      mergeKnownShape(
+        DEFAULT_WORKSPACE_INPUTS[calculatorType],
+        scenario.inputs,
+      ),
+    ) as CalculatorInputMap[typeof calculatorType];
+    setWorkspaceInputs((current) => ({
+      ...current,
+      [calculatorType]: restored,
+    }));
+    setActiveView(calculatorType);
+    setScenarioPanelOpen(false);
     setToast(
-      error
-        ? "저장하지 못했습니다. Supabase 마이그레이션과 권한을 확인해 주세요."
-        : "현재 시나리오를 Supabase에 저장했습니다.",
+      scenario.calculationEngineVersion === CALCULATION_ENGINE_VERSION
+        ? "저장한 입력을 복원했습니다."
+        : "저장한 입력을 현재 계산 엔진으로 다시 계산했습니다.",
     );
+  };
+
+  const duplicateScenario = async (scenario: SavedScenario) => {
+    const client = getSupabaseBrowserClient();
+    if (!client) return;
+
+    try {
+      const user = await ensureScenarioUser(client);
+      const capturedAt = new Date().toISOString();
+      const results = toJsonSafe({
+        ...scenario.results,
+        summary: scenario.summary,
+        priceSnapshot: scenario.priceSnapshot,
+        calculationEngineVersion: scenario.calculationEngineVersion,
+        scenarioSchemaVersion: scenario.scenarioSchemaVersion,
+      });
+      const fallbackPayload = {
+        user_id: user.id,
+        name: `${scenario.name} 복사본`.slice(0, 120),
+        description: scenario.description ?? null,
+        calculator_type: scenario.calculatorType,
+        inputs: toJsonSafe(cloneSerializable(scenario.inputs)),
+        results,
+        currency: scenario.currency || "USD",
+        calculated_at: scenario.calculatedAt,
+      };
+      const fullPayload = {
+        ...fallbackPayload,
+        summary: scenario.summary,
+        price_snapshot: scenario.priceSnapshot,
+        calculation_engine_version: scenario.calculationEngineVersion,
+        scenario_schema_version: scenario.scenarioSchemaVersion,
+        price_snapshot_captured_at:
+          scenario.priceSnapshot?.capturedAt ?? capturedAt,
+      };
+      const error = await insertScenarioRow(
+        client,
+        fullPayload,
+        fallbackPayload,
+      );
+      if (error) {
+        setToast("시나리오를 복제하지 못했습니다.");
+        return;
+      }
+      setToast("시나리오 복사본을 만들었습니다.");
+      await loadScenarios();
+    } catch (error) {
+      setToast(
+        error instanceof Error ? error.message : "복제하지 못했습니다.",
+      );
+    }
+  };
+
+  const renameScenario = async (scenario: SavedScenario, name: string) => {
+    const client = getSupabaseBrowserClient();
+    if (!client) return;
+    const normalizedName = name.trim().slice(0, 120);
+    if (!normalizedName) return;
+
+    const { error } = await client
+      .from("saved_scenarios")
+      .update({ name: normalizedName })
+      .eq("id", scenario.id);
+    if (error) {
+      setToast("이름을 변경하지 못했습니다.");
+      return;
+    }
+    setScenarios((current) =>
+      current.map((item) =>
+        item.id === scenario.id
+          ? { ...item, name: normalizedName }
+          : item,
+      ),
+    );
+    setToast("시나리오 이름을 변경했습니다.");
+  };
+
+  const deleteScenario = async (scenario: SavedScenario) => {
+    const client = getSupabaseBrowserClient();
+    if (!client) return;
+
+    const { error } = await client
+      .from("saved_scenarios")
+      .delete()
+      .eq("id", scenario.id);
+    if (error) {
+      setToast("시나리오를 삭제하지 못했습니다.");
+      return;
+    }
+    setScenarios((current) =>
+      current.filter((item) => item.id !== scenario.id),
+    );
+    setSelectedScenarioIds((current) =>
+      current.filter((id) => id !== scenario.id),
+    );
+    setToast("시나리오를 삭제했습니다.");
+  };
+
+  const toggleSelectedScenario = (scenario: SavedScenario) => {
+    const selection = toggleScenarioSelection(
+      selectedScenarioIds,
+      scenario,
+      scenarios,
+      4,
+    );
+    if (selection.error === "same-calculator-only") {
+      setToast("같은 계산기에서 저장한 시나리오끼리 비교할 수 있습니다.");
+      return;
+    }
+    if (selection.error === "selection-limit") {
+      setToast("한 번에 최대 4개까지 비교할 수 있습니다.");
+      return;
+    }
+    setSelectedScenarioIds(selection.ids);
   };
 
   return (
@@ -1842,11 +2206,31 @@ export function OptimizerDashboard() {
             </div>
             <button
               type="button"
-              onClick={saveScenario}
-              className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#18231d] px-3.5 text-xs font-bold text-white shadow-sm transition hover:bg-[#26372d] focus:outline-none focus:ring-4 focus:ring-[#b8efcb]/50"
+              onClick={openScenarioWorkspace}
+              aria-label="시나리오"
+              className="inline-flex h-10 items-center gap-2 rounded-xl border border-[#dce4dd] bg-white px-3.5 text-xs font-bold text-[#45554b] shadow-sm transition hover:border-[#a8cbb3] hover:text-[#26794a] focus:outline-none focus:ring-4 focus:ring-[#b8efcb]/40"
             >
-              <Save className="size-3.5" />
-              <span className="hidden sm:inline">시나리오 저장</span>
+              <FolderClock className="size-3.5" />
+              <span className="hidden sm:inline">시나리오</span>
+              {scenarios.length ? (
+                <span className="rounded-full bg-[#e4f5ea] px-1.5 py-0.5 font-mono text-[9px] text-[#26794a]">
+                  {scenarios.length}
+                </span>
+              ) : null}
+            </button>
+            <button
+              type="button"
+              onClick={saveScenario}
+              aria-label="시나리오 저장"
+              disabled={!isCalculatorView(activeView) || scenarioSaving}
+              className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#18231d] px-3.5 text-xs font-bold text-white shadow-sm transition hover:bg-[#26372d] focus:outline-none focus:ring-4 focus:ring-[#b8efcb]/50 disabled:cursor-not-allowed disabled:bg-[#aeb8b1]"
+            >
+              <Save
+                className={`size-3.5 ${scenarioSaving ? "animate-pulse" : ""}`}
+              />
+              <span className="hidden sm:inline">
+                {scenarioSaving ? "저장 중" : "시나리오 저장"}
+              </span>
             </button>
           </div>
         </div>
@@ -1998,11 +2382,42 @@ export function OptimizerDashboard() {
             </div>
           </section>
 
-          {activeView === "compare" ? <CompareView /> : null}
-          {activeView === "tokens" ? <TokensView /> : null}
-          {activeView === "media" ? <MediaView /> : null}
-          {activeView === "stack" ? <StackView /> : null}
-          {activeView === "annual" ? <AnnualView /> : null}
+          {activeView === "compare" ? (
+            <CompareView
+              inputs={workspaceInputs.compare}
+              onChange={(inputs) =>
+                updateCalculatorInputs("compare", inputs)
+              }
+            />
+          ) : null}
+          {activeView === "tokens" ? (
+            <TokensView
+              inputs={workspaceInputs.tokens}
+              onChange={(inputs) =>
+                updateCalculatorInputs("tokens", inputs)
+              }
+            />
+          ) : null}
+          {activeView === "media" ? (
+            <MediaView
+              inputs={workspaceInputs.media}
+              onChange={(inputs) => updateCalculatorInputs("media", inputs)}
+            />
+          ) : null}
+          {activeView === "stack" ? (
+            <StackView
+              inputs={workspaceInputs.stack}
+              onChange={(inputs) => updateCalculatorInputs("stack", inputs)}
+            />
+          ) : null}
+          {activeView === "annual" ? (
+            <AnnualView
+              inputs={workspaceInputs.annual}
+              onChange={(inputs) =>
+                updateCalculatorInputs("annual", inputs)
+              }
+            />
+          ) : null}
           {activeView === "sources" ? (
             <SourcesView prices={prices} dataMode={dataMode} />
           ) : null}
@@ -2038,10 +2453,25 @@ export function OptimizerDashboard() {
         </main>
       </div>
 
+      <ScenarioWorkspace
+        open={scenarioPanelOpen}
+        connected={scenarioConnected}
+        loading={scenarioLoading}
+        scenarios={scenarios}
+        selectedIds={selectedScenarioIds}
+        onClose={() => setScenarioPanelOpen(false)}
+        onReload={() => void loadScenarios()}
+        onToggleSelected={toggleSelectedScenario}
+        onRestore={restoreScenario}
+        onDuplicate={(scenario) => void duplicateScenario(scenario)}
+        onRename={(scenario, name) => void renameScenario(scenario, name)}
+        onDelete={(scenario) => void deleteScenario(scenario)}
+      />
+
       {toast ? (
         <div
           role="status"
-          className="fixed bottom-5 left-1/2 z-50 flex max-w-[calc(100vw-32px)] -translate-x-1/2 items-center gap-3 rounded-2xl bg-[#18231d] px-4 py-3 text-xs font-semibold text-white shadow-2xl"
+          className="fixed bottom-5 left-1/2 z-[90] flex max-w-[calc(100vw-32px)] -translate-x-1/2 items-center gap-3 rounded-2xl bg-[#18231d] px-4 py-3 text-xs font-semibold text-white shadow-2xl"
         >
           <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-[#b8efcb] text-[#173523]">
             <Check className="size-3.5" />
