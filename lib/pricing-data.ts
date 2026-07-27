@@ -18,6 +18,7 @@ export type PriceRecord = {
   lastVerifiedAt: string;
   sourceUrl: string;
   note?: string;
+  availableUntil?: string;
 };
 
 export type ModelRate = {
@@ -30,7 +31,8 @@ export type ModelRate = {
   sourceUrl: string;
 };
 
-export const LAST_VERIFIED_AT = "2026-07-24";
+export const LAST_VERIFIED_AT = "2026-07-27";
+export const SORA_2_SUNSET_AT = "2026-09-24T00:00:00Z";
 
 export const MODEL_RATES: ModelRate[] = [
   {
@@ -97,7 +99,7 @@ export const FALLBACK_PRICES: PriceRecord[] = [
     minimumSeats: 2,
     lastVerifiedAt: LAST_VERIFIED_AT,
     sourceUrl:
-      "https://help.openai.com/en/articles/8792536-managing-billing-and-seats-in-chatgpt-business",
+      "https://help.openai.com/en/articles/8792536-manage-billing-on-the-chatgpt-business-subscription-plan",
     note: "표준 좌석 최소 2개",
   },
   {
@@ -113,6 +115,21 @@ export const FALLBACK_PRICES: PriceRecord[] = [
     sourceUrl:
       "https://support.claude.com/en/articles/11049762-choose-a-claude-plan",
     note: "API 사용료는 별도",
+  },
+  {
+    id: "claude-team-standard",
+    provider: "Anthropic",
+    product: "Claude Team Standard",
+    category: "subscription",
+    unit: "사용자 / 월",
+    price: 25,
+    secondaryPrice: 20,
+    secondaryLabel: "연간 결제 시 월 환산",
+    minimumSeats: 2,
+    lastVerifiedAt: LAST_VERIFIED_AT,
+    sourceUrl:
+      "https://support.claude.com/en/articles/9266767-what-is-the-team-plan",
+    note: "최소 2석",
   },
   {
     id: "gpt-5.6-luna-input",
@@ -182,9 +199,12 @@ export const FALLBACK_PRICES: PriceRecord[] = [
     category: "video-api",
     unit: "생성 영상 1초",
     price: 0.1,
+    secondaryPrice: 0.05,
+    secondaryLabel: "Batch 초당 단가",
     lastVerifiedAt: LAST_VERIFIED_AT,
     sourceUrl: "https://developers.openai.com/api/docs/pricing",
-    note: "API 종료 예정 공지는 별도 확인 필요",
+    note: "Sora 2·Videos API 2026-09-24 종료 예정 · 공식 대체 모델 없음",
+    availableUntil: SORA_2_SUNSET_AT,
   },
   {
     id: "notion-plus",
@@ -211,6 +231,19 @@ export const FALLBACK_PRICES: PriceRecord[] = [
     sourceUrl: "https://www.notion.com/pricing",
   },
   {
+    id: "slack-pro",
+    provider: "Slack",
+    product: "Slack Pro",
+    category: "saas",
+    unit: "사용자 / 월",
+    price: 8.75,
+    secondaryPrice: 7.25,
+    secondaryLabel: "연간 결제 시 월 환산",
+    lastVerifiedAt: LAST_VERIFIED_AT,
+    sourceUrl: "https://slack.com/pricing",
+    note: "활성 사용자 기준",
+  },
+  {
     id: "slack-business-plus",
     provider: "Slack",
     product: "Slack Business+",
@@ -221,10 +254,17 @@ export const FALLBACK_PRICES: PriceRecord[] = [
     secondaryLabel: "연간 결제 시 월 환산",
     lastVerifiedAt: LAST_VERIFIED_AT,
     sourceUrl: "https://slack.com/pricing",
+    note: "활성 사용자 기준",
   },
 ];
 
 export const PRICE_CHANGES = [
+  {
+    date: "2026-09-24",
+    provider: "OpenAI",
+    product: "Sora 2 API",
+    change: "Sora 2·Videos API 종료 예정 · 공식 대체 모델 없음",
+  },
   {
     date: "2026-04-02",
     provider: "OpenAI",
@@ -232,16 +272,10 @@ export const PRICE_CHANGES = [
     change: "월간·연간 표준 좌석 가격 각각 $5 인하",
   },
   {
-    date: "2026-06-10",
-    provider: "Anthropic",
-    product: "Claude Pro",
-    change: "월 $20 · 연 $200 가격 재검증",
-  },
-  {
-    date: "2026-07-24",
-    provider: "OpenAI",
-    product: "GPT-5.6 계열",
-    change: "Sol · Terra · Luna API 단가 검증",
+    date: "2025-06-17",
+    provider: "Slack",
+    product: "Slack Business+",
+    change: "월 $18 · 연간 결제 시 월 환산 $15로 인상",
   },
 ];
 

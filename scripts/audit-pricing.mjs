@@ -6,13 +6,13 @@ import { resolve } from "node:path";
 
 import {
   classifyPricingEvidence,
-  expectedAmountsForRate,
   mapWithConcurrency,
+  pricingAuditPolicyForRate,
   summarizeAuditResults,
   validateOfficialSourceUrl,
 } from "../lib/pricing-audit.mjs";
 
-const AUDITOR_VERSION = "2026-07-27.1";
+const AUDITOR_VERSION = "2026-07-27.3";
 const CATALOG_PAGE_SIZE = 500;
 const MAX_REDIRECTS = 4;
 
@@ -303,8 +303,14 @@ async function readCatalog(client) {
 function selectAuditCandidates(rows, staleDays) {
   if (staleDays === 0) return rows;
 
+  const checkedAt = Date.now();
   const cutoff = Date.now() - staleDays * 86_400_000;
   return rows.filter((row) => {
+    const policy = pricingAuditPolicyForRate(row, checkedAt);
+    if (policy.configurationError) return true;
+    if (policy.mode === "manual") {
+      return policy.manualReviewDue;
+    }
     if (row.verification_status !== "verified") return true;
     const verifiedAt = Date.parse(row.last_verified_at);
     return !Number.isFinite(verifiedAt) || verifiedAt < cutoff;
@@ -312,10 +318,19 @@ function selectAuditCandidates(rows, staleDays) {
 }
 
 function severityFor(reason) {
-  if (["amount_mismatch", "invalid_source_url"].includes(reason)) {
+  if (
+    [
+      "amount_mismatch",
+      "derived_amount_mismatch",
+      "invalid_source_url",
+      "missing_expected_amount",
+    ].includes(reason)
+  ) {
     return "high";
   }
-  if (["source_unavailable", "fetch_error"].includes(reason)) {
+  if (
+    ["source_unavailable", "fetch_error", "manual_review_due"].includes(reason)
+  ) {
     return "medium";
   }
   return "low";
@@ -331,7 +346,11 @@ function queueReason(reason) {
     "fetch_error",
     "other",
   ]);
-  return allowed.has(reason) ? reason : "other";
+  return reason === "manual_review_due"
+    ? "other"
+    : allowed.has(reason)
+      ? reason
+      : "other";
 }
 
 async function createVerificationRun(serviceClient, options) {
@@ -356,22 +375,24 @@ async function createVerificationRun(serviceClient, options) {
 
 async function writeAuditResults(serviceClient, runId, results, summary) {
   const checkedAt = new Date().toISOString();
-  const verificationRows = results.map((result) => ({
-    is_published: result.status === "verified",
-    notes: `Automated pricing audit: ${result.reason}; confidence=${result.confidence}.`,
-    official_source_url: result.source_url_raw,
-    plan_id: result.plan_id,
-    pricing_rate_id: result.pricing_rate_id,
-    product_id: result.product_id,
-    snapshot_checksum: result.snapshot_checksum,
-    status: result.status === "verified"
-      ? "verified"
-      : result.status === "unavailable"
-        ? "unavailable"
-        : "needs_review",
-    verification_run_id: runId,
-    verified_at: checkedAt,
-  }));
+  const verificationRows = results
+    .filter((result) => result.persist_verification)
+    .map((result) => ({
+      is_published: result.status === "verified",
+      notes: `Automated pricing audit: ${result.reason}; confidence=${result.confidence}; evidence=${result.source_url_raw}.`,
+      official_source_url: result.catalog_source_url_raw,
+      plan_id: result.plan_id,
+      pricing_rate_id: result.pricing_rate_id,
+      product_id: result.product_id,
+      snapshot_checksum: result.snapshot_checksum,
+      status: result.status === "verified"
+        ? "verified"
+        : result.status === "unavailable"
+          ? "unavailable"
+          : "needs_review",
+      verification_run_id: runId,
+      verified_at: checkedAt,
+    }));
 
   for (let offset = 0; offset < verificationRows.length; offset += 100) {
     const { error } = await serviceClient
@@ -386,25 +407,28 @@ async function writeAuditResults(serviceClient, runId, results, summary) {
       const reason = queueReason(result.reason);
       return {
         dedupe_key: createHash("sha256")
-          .update(`${result.pricing_rate_id}:${reason}`)
+          .update(`${result.pricing_rate_id}:${result.reason}`)
           .digest("hex"),
         evidence: {
+          audit_mode: result.audit_mode,
           checked_at: checkedAt,
           confidence: result.confidence,
+          detected_reason: result.reason,
           final_url: result.final_url,
           http_status: result.http_status,
+          next_review_at: result.next_review_at,
           response_truncated: result.response_truncated,
         },
         expected_values: result.expected_amounts,
         last_detected_at: checkedAt,
         observed_values: result.observed_amounts,
-        official_source_url: result.source_url_raw,
+        official_source_url: result.catalog_source_url_raw,
         plan_id: result.plan_id,
         pricing_rate_id: result.pricing_rate_id,
         product_id: result.product_id,
         reason_code: reason,
         reviewed_at: null,
-        severity: severityFor(reason),
+        severity: severityFor(result.reason),
         source_checksum: result.snapshot_checksum,
         status: "pending",
         verification_run_id: runId,
@@ -421,7 +445,9 @@ async function writeAuditResults(serviceClient, runId, results, summary) {
   }
 
   const verifiedRateIds = results
-    .filter((result) => result.status === "verified")
+    .filter((result) =>
+      result.persist_verification && result.status === "verified"
+    )
     .map((result) => result.pricing_rate_id);
   for (let offset = 0; offset < verifiedRateIds.length; offset += 100) {
     const batch = verifiedRateIds.slice(offset, offset + 100);
@@ -521,8 +547,16 @@ async function main() {
       runId = await createVerificationRun(serviceClient, options);
     }
 
+    const checkedAt = new Date().toISOString();
+    const policies = candidates.map((row) =>
+      pricingAuditPolicyForRate(row, checkedAt)
+    );
     const sourceUrls = [...new Set(
-      candidates.map((row) => row.source_url ?? ""),
+      policies
+        .filter((policy) =>
+          policy.mode === "automatic" && !policy.configurationError
+        )
+        .map((policy) => policy.sourceUrl),
     )];
     const fetchedSources = await mapWithConcurrency(
       sourceUrls,
@@ -535,20 +569,83 @@ async function main() {
         fetchedSources[index],
       ]),
     );
-    const checkedAt = new Date().toISOString();
+    const results = candidates.map((row, index) => {
+      const policy = policies[index];
+      if (policy.configurationError) {
+        return {
+          audit_mode: policy.mode,
+          catalog_source_url_raw: policy.catalogSourceUrl,
+          checked_at: checkedAt,
+          confidence: "none",
+          currency: row.currency,
+          expected_amounts: policy.expectedAmounts,
+          final_url: publicUrl(policy.sourceUrl),
+          http_status: null,
+          matched_amount: null,
+          next_review_at: policy.nextReviewAt,
+          observed_amounts: [],
+          persist_verification: false,
+          plan_id: row.plan_id,
+          plan_slug: row.plan_slug,
+          pricing_rate_id: row.pricing_rate_id,
+          product_id: row.product_id,
+          product_slug: row.product_slug,
+          provider_slug: row.provider_slug,
+          rate_key: row.rate_key,
+          reason: policy.configurationError,
+          response_truncated: false,
+          snapshot_checksum: null,
+          source_url: publicUrl(policy.sourceUrl),
+          source_url_raw: policy.sourceUrl,
+          status: "needs_review",
+        };
+      }
 
-    const results = candidates.map((row) => {
-      const source = sourceResults.get(row.source_url ?? "");
+      if (policy.mode === "manual") {
+        return {
+          audit_mode: policy.mode,
+          catalog_source_url_raw: policy.catalogSourceUrl,
+          checked_at: checkedAt,
+          confidence: policy.manualReviewDue ? "none" : "high",
+          currency: row.currency,
+          expected_amounts: policy.expectedAmounts,
+          final_url: publicUrl(policy.sourceUrl),
+          http_status: null,
+          matched_amount: null,
+          next_review_at: policy.nextReviewAt,
+          observed_amounts: [],
+          persist_verification: false,
+          plan_id: row.plan_id,
+          plan_slug: row.plan_slug,
+          pricing_rate_id: row.pricing_rate_id,
+          product_id: row.product_id,
+          product_slug: row.product_slug,
+          provider_slug: row.provider_slug,
+          rate_key: row.rate_key,
+          reason: policy.manualReviewDue
+            ? "manual_review_due"
+            : "manual_verification_current",
+          response_truncated: false,
+          snapshot_checksum: null,
+          source_url: publicUrl(policy.sourceUrl),
+          source_url_raw: policy.sourceUrl,
+          status: policy.manualReviewDue ? "needs_review" : "verified",
+        };
+      }
+
+      const source = sourceResults.get(policy.sourceUrl);
       const classification = classifyPricingEvidence({
         body: source.body,
         contentType: source.contentType,
         currency: row.currency,
-        expectedAmounts: expectedAmountsForRate(row),
+        expectedAmounts: policy.expectedAmounts,
         fetchErrorCode: source.fetchErrorCode,
         httpStatus: source.httpStatus,
       });
 
       return {
+        audit_mode: policy.mode,
+        catalog_source_url_raw: policy.catalogSourceUrl,
         checked_at: checkedAt,
         confidence: classification.confidence,
         currency: row.currency,
@@ -556,7 +653,9 @@ async function main() {
         final_url: source.finalUrl,
         http_status: source.httpStatus,
         matched_amount: classification.matchedAmount,
+        next_review_at: null,
         observed_amounts: classification.observedAmounts.slice(0, 50),
+        persist_verification: true,
         plan_id: row.plan_id,
         plan_slug: row.plan_slug,
         pricing_rate_id: row.pricing_rate_id,
@@ -567,8 +666,8 @@ async function main() {
         reason: classification.reason,
         response_truncated: source.responseTruncated,
         snapshot_checksum: source.snapshotChecksum,
-        source_url: publicUrl(row.source_url),
-        source_url_raw: row.source_url,
+        source_url: publicUrl(policy.sourceUrl),
+        source_url_raw: policy.sourceUrl,
         status: classification.status,
       };
     });
@@ -590,6 +689,8 @@ async function main() {
       },
       results: results.map((result) => ({
         ...result,
+        catalog_source_url_raw: undefined,
+        persist_verification: undefined,
         source_url_raw: undefined,
       })),
       run_id: runId,

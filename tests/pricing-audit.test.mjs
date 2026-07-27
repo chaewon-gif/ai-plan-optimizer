@@ -8,6 +8,7 @@ import {
   mapWithConcurrency,
   monetaryValuesEqual,
   normalizeMonetaryValue,
+  pricingAuditPolicyForRate,
   summarizeAuditResults,
   validateOfficialSourceUrl,
 } from "../lib/pricing-audit.mjs";
@@ -44,6 +45,120 @@ test("collects primary and secondary catalog amounts once", () => {
     }),
     [20, 25],
   );
+});
+
+test("uses literal official-page evidence for derived catalog prices", () => {
+  assert.deepEqual(
+    expectedAmountsForRate({
+      amount_usd: 20,
+      metadata: {
+        audit_expected_amounts: [20, 200],
+        secondary_amount_usd: 200 / 12,
+      },
+    }),
+    [20, 200],
+  );
+
+  assert.deepEqual(
+    expectedAmountsForRate({
+      amount_usd: 999,
+      metadata: {
+        audit_expected_amounts: [17, 20, 200],
+      },
+    }),
+    [17, 20, 200, 999],
+  );
+});
+
+test("keeps manual evidence current only until its review interval expires", () => {
+  const rate = {
+    last_verified_at: "2026-07-27T00:00:00.000Z",
+    metadata: {
+      audit_mode: "manual",
+      manual_review_interval_days: 30,
+    },
+    source_url: "https://example.com/pricing",
+  };
+
+  const current = pricingAuditPolicyForRate(
+    rate,
+    "2026-08-25T23:59:59.000Z",
+  );
+  assert.equal(current.mode, "manual");
+  assert.equal(current.manualReviewDue, false);
+  assert.equal(current.nextReviewAt, "2026-08-26T00:00:00.000Z");
+
+  const expired = pricingAuditPolicyForRate(
+    rate,
+    "2026-08-26T00:00:00.000Z",
+  );
+  assert.equal(expired.manualReviewDue, true);
+});
+
+test("uses an alternate official audit source without changing catalog source", () => {
+  const policy = pricingAuditPolicyForRate({
+    metadata: {
+      audit_source_url: "https://example.com/audit-evidence",
+    },
+    source_url: "https://example.com/pricing",
+  });
+
+  assert.equal(policy.mode, "automatic");
+  assert.equal(policy.sourceUrl, "https://example.com/audit-evidence");
+  assert.equal(policy.catalogSourceUrl, "https://example.com/pricing");
+});
+
+test("rejects invalid manual evidence and inconsistent annual derivations", () => {
+  const invalidManual = pricingAuditPolicyForRate({
+    amount_usd: 20,
+    last_verified_at: "2026-07-27T00:00:00.000Z",
+    metadata: { audit_mode: "manual" },
+    source_url: "http://localhost/pricing",
+  });
+  assert.equal(invalidManual.configurationError, "invalid_source_url");
+
+  const invalidDerived = pricingAuditPolicyForRate({
+    amount_usd: 20,
+    metadata: {
+      annual_total_usd: 200,
+      secondary_amount_usd: 17,
+    },
+    source_url: "https://example.com/pricing",
+  });
+  assert.equal(
+    invalidDerived.configurationError,
+    "derived_amount_mismatch",
+  );
+
+  const exactDerived = pricingAuditPolicyForRate({
+    amount_usd: 20,
+    metadata: {
+      annual_total_usd: 200,
+      secondary_amount_usd: 16.6667,
+    },
+    source_url: "https://example.com/pricing",
+  });
+  assert.equal(exactDerived.configurationError, null);
+
+  const higherPrecisionDerived = pricingAuditPolicyForRate({
+    amount_usd: 20,
+    metadata: {
+      annual_total_usd: 200,
+      secondary_amount_usd: 16.66667,
+    },
+    source_url: "https://example.com/pricing",
+  });
+  assert.equal(higherPrecisionDerived.configurationError, null);
+
+  const fullPrecisionDerived = pricingAuditPolicyForRate({
+    amount_usd: 20,
+    metadata: {
+      annual_total_usd: 200,
+      secondary_amount_usd: 200 / 12,
+    },
+    source_url: "https://example.com/pricing",
+  });
+  assert.equal(fullPrecisionDerived.configurationError, null);
 });
 
 test("classifies structured matches as verified", () => {

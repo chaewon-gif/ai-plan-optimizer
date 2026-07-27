@@ -1,5 +1,5 @@
 -- AI Plan Optimizer verified seed catalog
--- USD, tax excluded. Last verified: 2026-07-24.
+-- USD, tax excluded. Last verified: 2026-07-27.
 
 insert into public.providers (
   slug,
@@ -35,7 +35,7 @@ select
   seed.service_kind,
   seed.source_url,
   seed.pricing_notes,
-  '2026-07-24 00:00:00+00'::timestamptz,
+  '2026-07-27 00:00:00+00'::timestamptz,
   true
 from (
   values
@@ -68,8 +68,8 @@ from (
       'sora-api',
       'Sora API',
       'video-api',
-      'https://developers.openai.com/api/docs/models/sora-2',
-      '지원 종료 일정은 공식 공지를 별도 확인'
+      'https://developers.openai.com/api/docs/pricing',
+      'Sora 2·Videos API는 2026-09-24 종료 예정'
     ),
     (
       'anthropic',
@@ -100,7 +100,7 @@ from (
       'slack',
       'Slack',
       'saas',
-      'https://slack.com/plans',
+      'https://slack.com/pricing',
       '활성 사용자 기준 과금'
     )
 ) as seed(
@@ -119,7 +119,10 @@ set
   service_kind = excluded.service_kind,
   official_pricing_url = excluded.official_pricing_url,
   pricing_notes = excluded.pricing_notes,
-  last_verified_at = excluded.last_verified_at,
+  last_verified_at = greatest(
+    products.last_verified_at,
+    excluded.last_verified_at
+  ),
   is_published = excluded.is_published;
 
 insert into public.plans (
@@ -205,7 +208,7 @@ select
   seed.usage_unit,
   '2026-07-24 00:00:00+00'::timestamptz,
   seed.source_url,
-  '2026-07-24 00:00:00+00'::timestamptz,
+  '2026-07-27 00:00:00+00'::timestamptz,
   seed.metadata::jsonb,
   true
 from (
@@ -214,13 +217,13 @@ from (
       'openai', 'chatgpt', 'plus', 'monthly', '월간 결제',
       'seat', 'month', 20::numeric, 1::numeric, '사용자',
       'https://help.openai.com/en/articles/6950777-what-is-chatgpt-plus',
-      '{"notes":"연간 결제 없음"}'
+      '{"audit_mode":"manual","manual_review_interval_days":30,"audit_notes":"Official Help Center blocks automated requests.","notes":"연간 결제 없음"}'
     ),
     (
       'openai', 'chatgpt', 'business', 'monthly', '월간 결제',
       'seat', 'month', 25::numeric, 1::numeric, '사용자',
-      'https://help.openai.com/en/articles/8792536-managing-billing-and-seats-in-chatgpt-business',
-      '{"secondary_amount_usd":20,"secondary_label":"연간 결제 시 월 환산","notes":"최소 2석"}'
+      'https://help.openai.com/en/articles/8792536-manage-billing-on-the-chatgpt-business-subscription-plan',
+      '{"secondary_amount_usd":20,"secondary_label":"연간 결제 시 월 환산","annual_total_usd":240,"audit_mode":"manual","manual_review_interval_days":30,"audit_notes":"Official Help Center blocks automated requests.","notes":"최소 2석"}'
     ),
     (
       'openai', 'openai-api', 'gpt-5-6-luna', 'standard-input', '표준 입력',
@@ -249,14 +252,14 @@ from (
     (
       'openai', 'sora-api', 'sora-2-720p', 'standard-second', '720p 표준',
       'video_second', 'usage', 0.1::numeric, 1::numeric, '생성 영상 1초',
-      'https://developers.openai.com/api/docs/models/sora-2',
-      '{"secondary_amount_usd":0.05,"secondary_label":"Batch 초당 단가"}'
+      'https://developers.openai.com/api/docs/pricing',
+      '{"secondary_amount_usd":0.05,"secondary_label":"Batch 초당 단가","deprecated":true,"sunset_at":"2026-09-24T00:00:00Z","replacement":null,"notes":"Sora 2·Videos API 2026-09-24 종료 예정 · 공식 대체 모델 없음"}'
     ),
     (
       'anthropic', 'claude', 'pro', 'monthly', '월간 결제',
       'seat', 'month', 20::numeric, 1::numeric, '사용자',
-      'https://claude.com/pricing',
-      '{"secondary_amount_usd":16.6667,"secondary_label":"연간 $200의 월 환산"}'
+      'https://support.claude.com/en/articles/11049762-choose-a-claude-plan',
+      '{"secondary_amount_usd":16.6667,"secondary_label":"연간 $200의 월 환산","annual_total_usd":200,"audit_source_url":"https://claude.com/pricing","audit_expected_amounts":[17,20,200],"notes":"연간 화면의 $17은 $200 ÷ 12를 반올림한 표시값"}'
     ),
     (
       'anthropic', 'claude', 'team-standard', 'monthly', '월간 결제',
@@ -274,24 +277,24 @@ from (
       'notion', 'notion', 'plus', 'monthly', '월간 결제',
       'seat', 'month', 12::numeric, 1::numeric, '사용자',
       'https://www.notion.com/pricing',
-      '{"secondary_amount_usd":10,"secondary_label":"연간 결제 시 월 환산"}'
+      '{"secondary_amount_usd":10,"secondary_label":"연간 결제 시 월 환산","audit_mode":"manual","manual_review_interval_days":30,"audit_notes":"Pricing is localized and billing-cycle content is rendered dynamically."}'
     ),
     (
       'notion', 'notion', 'business', 'monthly', '월간 결제',
       'seat', 'month', 24::numeric, 1::numeric, '사용자',
       'https://www.notion.com/pricing',
-      '{"secondary_amount_usd":20,"secondary_label":"연간 결제 시 월 환산"}'
+      '{"secondary_amount_usd":20,"secondary_label":"연간 결제 시 월 환산","audit_mode":"manual","manual_review_interval_days":30,"audit_notes":"Pricing is localized and billing-cycle content is rendered dynamically."}'
     ),
     (
       'slack', 'slack', 'pro', 'monthly', '월간 결제',
       'seat', 'month', 8.75::numeric, 1::numeric, '사용자',
-      'https://slack.com/plans',
+      'https://slack.com/pricing',
       '{"secondary_amount_usd":7.25,"secondary_label":"연간 결제 시 월 환산"}'
     ),
     (
       'slack', 'slack', 'business-plus', 'monthly', '월간 결제',
       'seat', 'month', 18::numeric, 1::numeric, '사용자',
-      'https://slack.com/plans',
+      'https://slack.com/pricing',
       '{"secondary_amount_usd":15,"secondary_label":"연간 결제 시 월 환산"}'
     )
 ) as seed(
@@ -323,9 +326,26 @@ set
   unit_quantity = excluded.unit_quantity,
   usage_unit = excluded.usage_unit,
   official_source_url = excluded.official_source_url,
-  last_verified_at = excluded.last_verified_at,
+  last_verified_at = greatest(
+    pricing_rates.last_verified_at,
+    excluded.last_verified_at
+  ),
   metadata = excluded.metadata,
   is_published = excluded.is_published;
+
+update public.pricing_rates
+set effective_until = '2026-09-24 00:00:00+00'::timestamptz
+from public.plans
+join public.products
+  on products.id = plans.product_id
+join public.providers
+  on providers.id = products.provider_id
+where pricing_rates.plan_id = plans.id
+  and providers.slug = 'openai'
+  and products.slug = 'sora-api'
+  and plans.slug = 'sora-2-720p'
+  and pricing_rates.rate_key = 'standard-second'
+  and pricing_rates.effective_from = '2026-07-24 00:00:00+00'::timestamptz;
 
 insert into public.pricing_verifications (
   product_id,
@@ -342,9 +362,27 @@ select
   plans.id,
   pricing_rates.id,
   'verified',
-  '2026-07-24 00:00:00+00'::timestamptz,
+  '2026-07-27 00:00:00+00'::timestamptz,
   pricing_rates.official_source_url,
-  'Official price page checked for the 2026-07-24 catalog seed.',
+  case
+    when products.slug = 'chatgpt' and plans.slug = 'plus'
+      then 'Manual official-source review: $20/month; no annual plan. Automated Help Center requests return HTTP 403.'
+    when products.slug = 'chatgpt' and plans.slug = 'business'
+      then 'Manual official-source review: $25 monthly or $20 monthly equivalent on a $240 annual commitment; minimum two seats. Automated Help Center requests return HTTP 403.'
+    when products.slug = 'sora-api'
+      then 'Official API pricing review: Standard $0.10/second and Batch $0.05/second. Sora 2 and Videos API sunset is scheduled for 2026-09-24.'
+    when products.slug = 'claude' and plans.slug = 'pro'
+      then 'Official pricing review: $20/month or $200/year. The $16.6667 catalog value is the exact $200 divided by 12; the official UI rounds it to $17.'
+    when products.slug = 'notion' and plans.slug = 'plus'
+      then 'Manual official-source review: $12/member/month or $10/member/month with annual billing. Automated HTML was localized and omitted the monthly USD state.'
+    when products.slug = 'notion' and plans.slug = 'business'
+      then 'Manual official-source review: $24/member/month or $20/member/month with annual billing. Automated HTML was localized and omitted the monthly USD state.'
+    when products.slug = 'slack' and plans.slug = 'pro'
+      then 'Official pricing review: $8.75/active user monthly or $7.25/active user monthly with annual billing.'
+    when products.slug = 'slack' and plans.slug = 'business-plus'
+      then 'Official pricing review: $18/active user monthly or $15/active user monthly with annual billing.'
+    else 'Official price page checked for the 2026-07-27 catalog seed.'
+  end,
   true
 from public.pricing_rates
 join public.plans
@@ -356,12 +394,13 @@ where pricing_rates.effective_from = '2026-07-24 00:00:00+00'::timestamptz
     select 1
     from public.pricing_verifications existing
     where existing.pricing_rate_id = pricing_rates.id
-      and existing.verified_at = '2026-07-24 00:00:00+00'::timestamptz
+      and existing.verified_at = '2026-07-27 00:00:00+00'::timestamptz
   );
 
 insert into public.pricing_changes (
   product_id,
   plan_id,
+  pricing_rate_id,
   change_type,
   summary,
   previous_values,
@@ -374,36 +413,46 @@ insert into public.pricing_changes (
 select
   products.id,
   plans.id,
+  pricing_rates.id,
   seed.change_type,
   seed.summary,
   seed.previous_values::jsonb,
   seed.new_values::jsonb,
   seed.effective_at::timestamptz,
-  '2026-07-24 00:00:00+00'::timestamptz,
+  '2026-07-27 00:00:00+00'::timestamptz,
   seed.source_url,
   true
 from (
   values
     (
-      'openai', 'chatgpt', 'business', 'price_decrease',
-      'ChatGPT Business 표준 좌석 월 가격 $5 인하',
+      'openai', 'chatgpt', 'business', 'monthly', 'price_decrease',
+      '월간·연간 표준 좌석 가격 각각 $5 인하',
       '{"monthly":30,"annual_monthly_equivalent":25}',
       '{"monthly":25,"annual_monthly_equivalent":20}',
       '2026-04-02 00:00:00+00',
-      'https://help.openai.com/en/articles/8792536-managing-billing-and-seats-in-chatgpt-business'
+      'https://help.openai.com/en/articles/8792536-manage-billing-on-the-chatgpt-business-subscription-plan'
     ),
     (
-      'slack', 'slack', 'business-plus', 'price_increase',
-      'Slack Business+ 표준 가격 인상',
+      'slack', 'slack', 'business-plus', 'monthly', 'price_increase',
+      '월 $18 · 연간 결제 시 월 환산 $15로 인상',
       '{"monthly":15,"annual_monthly_equivalent":12.5}',
       '{"monthly":18,"annual_monthly_equivalent":15}',
       '2025-06-17 00:00:00+00',
-      'https://slack.com/plans'
+      'https://slack.com/help/articles/39264531104275-Updates-to-feature-availability-and-pricing-for-Slack-plans'
+    ),
+    (
+      'openai', 'sora-api', 'sora-2-720p', 'standard-second', 'retired',
+      'Sora 2·Videos API 종료 예정 · 공식 대체 모델 없음',
+      '{"status":"deprecated"}',
+      '{"status":"retired","sunset_at":"2026-09-24","replacement":null}',
+      '2026-09-24 00:00:00+00',
+      'https://developers.openai.com/api/docs/deprecations'
     )
 ) as seed(
   provider_slug,
   product_slug,
   plan_slug,
+  rate_key,
   change_type,
   summary,
   previous_values,
@@ -419,9 +468,94 @@ join public.products
 join public.plans
   on plans.product_id = products.id
  and plans.slug = seed.plan_slug
+join public.pricing_rates
+  on pricing_rates.plan_id = plans.id
+ and pricing_rates.rate_key = seed.rate_key
+ and pricing_rates.effective_from = '2026-07-24 00:00:00+00'::timestamptz
 where not exists (
   select 1
   from public.pricing_changes existing
   where existing.product_id = products.id
-    and existing.summary = seed.summary
+    and existing.plan_id = plans.id
+    and existing.change_type = seed.change_type
+    and existing.effective_at = seed.effective_at::timestamptz
 );
+
+with change_updates (
+  provider_slug,
+  product_slug,
+  plan_slug,
+  rate_key,
+  change_type,
+  effective_at,
+  summary,
+  source_url,
+  previous_values,
+  new_values
+) as (
+  values
+    (
+      'openai',
+      'chatgpt',
+      'business',
+      'monthly',
+      'price_decrease',
+      '2026-04-02 00:00:00+00'::timestamptz,
+      '월간·연간 표준 좌석 가격 각각 $5 인하',
+      'https://help.openai.com/en/articles/8792536-manage-billing-on-the-chatgpt-business-subscription-plan',
+      '{"monthly":30,"annual_monthly_equivalent":25}'::jsonb,
+      '{"monthly":25,"annual_monthly_equivalent":20}'::jsonb
+    ),
+    (
+      'slack',
+      'slack',
+      'business-plus',
+      'monthly',
+      'price_increase',
+      '2025-06-17 00:00:00+00'::timestamptz,
+      '월 $18 · 연간 결제 시 월 환산 $15로 인상',
+      'https://slack.com/help/articles/39264531104275-Updates-to-feature-availability-and-pricing-for-Slack-plans',
+      '{"monthly":15,"annual_monthly_equivalent":12.5}'::jsonb,
+      '{"monthly":18,"annual_monthly_equivalent":15}'::jsonb
+    ),
+    (
+      'openai',
+      'sora-api',
+      'sora-2-720p',
+      'standard-second',
+      'retired',
+      '2026-09-24 00:00:00+00'::timestamptz,
+      'Sora 2·Videos API 종료 예정 · 공식 대체 모델 없음',
+      'https://developers.openai.com/api/docs/deprecations',
+      '{"status":"deprecated"}'::jsonb,
+      '{"status":"retired","sunset_at":"2026-09-24","replacement":null}'::jsonb
+    )
+)
+update public.pricing_changes
+set
+  pricing_rate_id = pricing_rates.id,
+  summary = change_updates.summary,
+  official_source_url = change_updates.source_url,
+  previous_values = change_updates.previous_values,
+  new_values = change_updates.new_values,
+  verified_at = greatest(
+    pricing_changes.verified_at,
+    '2026-07-27 00:00:00+00'::timestamptz
+  )
+from public.providers
+join public.products
+  on products.provider_id = providers.id
+join public.plans
+  on plans.product_id = products.id
+join public.pricing_rates
+  on pricing_rates.plan_id = plans.id
+join change_updates
+  on change_updates.provider_slug = providers.slug
+ and change_updates.product_slug = products.slug
+ and change_updates.plan_slug = plans.slug
+ and change_updates.rate_key = pricing_rates.rate_key
+where pricing_changes.product_id = products.id
+  and pricing_changes.plan_id = plans.id
+  and pricing_changes.change_type = change_updates.change_type
+  and pricing_changes.effective_at = change_updates.effective_at
+  and pricing_rates.effective_from = '2026-07-24 00:00:00+00'::timestamptz;

@@ -37,7 +37,8 @@ SQL Editor에서 파일명 순서대로 실행합니다.
 2. `supabase/migrations/202607260001_saved_scenario_persistence.sql`
 3. `supabase/migrations/202607270001_pricing_operations.sql`
 4. `supabase/migrations/202607270002_saved_scenario_limits.sql`
-5. 신규 프로젝트일 때만 `supabase/seed.sql`
+5. `supabase/migrations/202607270003_pricing_review_resolution.sql`
+6. 신규 프로젝트일 때만 `supabase/seed.sql`
 
 마이그레이션 후 익명 로그인, 시나리오 CRUD, 사용자 간 RLS 격리, 사용자당
 저장 한도와 payload 제한을 smoke test 합니다.
@@ -65,6 +66,12 @@ SQL Editor에서 파일명 순서대로 실행합니다.
 - 공식 가격표 응답 실패, 오래된 검증일, 금액 후보 변경은 자동 발행하지
   않습니다. 검토 큐에서 사람이 확인한 뒤 새 가격 버전과 변경 이력을
   발행합니다.
+- 자동 요청을 차단하는 ChatGPT Help Center와 접속 지역에 따라 통화가
+  달라지는 Notion 가격표는 30일 유효기간의 수동 검증으로 관리합니다.
+  예약 감사는 이 기간을 연장하지 않으며, 만료 시 검토 큐에 다시 올립니다.
+- Sora 2의 `effective_until`은 공식 종료일인 2026-09-24의 UTC 자정으로
+  운영하는 내부 보수 기준입니다. 공식 공지는 날짜만 제공하므로 실제 종료
+  시각이 별도로 공지되면 값을 갱신합니다.
 - GitHub Actions 예약 점검에는 다음 저장소 Secrets를 사용합니다.
   - `NEXT_PUBLIC_SUPABASE_URL`
   - `NEXT_PUBLIC_SUPABASE_ANON_KEY`

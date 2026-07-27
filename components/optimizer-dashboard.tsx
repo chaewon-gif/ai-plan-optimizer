@@ -104,6 +104,15 @@ type ViewKey =
 
 export type DashboardView = ViewKey;
 
+function isPriceCurrentlyAvailable(
+  price: PriceRecord,
+  checkedAt = Date.now(),
+) {
+  if (!price.availableUntil) return true;
+  const availableUntil = Date.parse(price.availableUntil);
+  return !Number.isFinite(availableUntil) || checkedAt < availableUntil;
+}
+
 const CALCULATOR_VIEWS: CalculatorGuideView[] = [
   "compare",
   "tokens",
@@ -1090,8 +1099,10 @@ function MediaView({
             기본값으로 사용했습니다. 입력 토큰 비용은 별도입니다.
           </Insight>
           <Insight tone="amber" icon={History} title="영상 모델 주의">
-            Sora 2 API는 종료 예정 공지가 있으므로 실제 구매 직전에 공식
-            가격표와 지원 일정을 다시 확인하세요.
+            Sora 2·Videos API의 공식 종료일은 2026년 9월 24일이며 대체
+            모델은 아직 없습니다. 해당 날짜부터 기본 가격표에서 자동
+            제외됩니다. 이후 입력 기본값은 역사적 비교용 마지막 검증
+            단가로만 참고하세요.
           </Insight>
         </div>
       </section>
@@ -1689,7 +1700,7 @@ function SourcesView({
         <SectionTitle
           icon={History}
           eyebrow="CHANGE LOG"
-          title="최근 가격 변경 이력"
+          title="가격 변경 및 종료 일정"
         />
         <div className="grid gap-3 md:grid-cols-3">
           {priceChanges.map((change) => (
@@ -1854,6 +1865,24 @@ export function OptimizerDashboard({
   }, [initialView]);
 
   useEffect(() => {
+    const refreshAvailability = () => {
+      const checkedAt = Date.now();
+      setPrices((current) => {
+        const available = current.filter((price) =>
+          isPriceCurrentlyAvailable(price, checkedAt)
+        );
+        return available.length === current.length ? current : available;
+      });
+    };
+    const timeout = window.setTimeout(refreshAvailability, 0);
+    const interval = window.setInterval(refreshAvailability, 3_600_000);
+    return () => {
+      window.clearTimeout(timeout);
+      window.clearInterval(interval);
+    };
+  }, []);
+
+  useEffect(() => {
     const client = getSupabaseBrowserClient();
     if (!client) return;
 
@@ -1895,9 +1924,15 @@ export function OptimizerDashboard({
               lastVerifiedAt: String(row.last_verified_at).slice(0, 10),
               sourceUrl: String(row.source_url),
               note: row.notes ?? undefined,
+              availableUntil:
+                typeof row.metadata?.sunset_at === "string"
+                  ? row.metadata.sunset_at
+                  : undefined,
             };
           })
-          .filter((row): row is PriceRecord => Boolean(row));
+          .filter((row): row is PriceRecord =>
+            Boolean(row && isPriceCurrentlyAvailable(row))
+          );
 
         if (mapped.length) {
           setPrices(mapped);
@@ -1911,7 +1946,9 @@ export function OptimizerDashboard({
       .select(
         "id, provider_name, product_name, summary, effective_at, verified_at",
       )
+      .order("effective_at", { ascending: false, nullsFirst: false })
       .order("verified_at", { ascending: false })
+      .order("id", { ascending: false })
       .limit(6)
       .then(({ data, error }) => {
         if (cancelled || error || !data?.length) return;

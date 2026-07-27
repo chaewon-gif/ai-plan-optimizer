@@ -16,11 +16,14 @@ npm run dev
 2. `supabase/migrations/202607240001_initial_schema.sql`을 적용합니다.
 3. `supabase/migrations/202607260001_saved_scenario_persistence.sql`을
    적용해 시나리오 가격 스냅샷과 계산 엔진 버전 컬럼을 추가합니다.
-4. `supabase/seed.sql`을 실행해 2026-07-24 검증 가격과 변경 이력을
-   넣습니다.
-5. `.env.example`을 `.env.local`로 복사하고 프로젝트 URL과 anon key를
+4. `supabase/migrations/202607270001_pricing_operations.sql`,
+   `202607270002_saved_scenario_limits.sql`,
+   `202607270003_pricing_review_resolution.sql`을 순서대로 적용합니다.
+5. 신규 프로젝트에서는 `supabase/seed.sql`을 실행해 2026-07-27 검증
+   가격과 변경 이력을 넣습니다.
+6. `.env.example`을 `.env.local`로 복사하고 프로젝트 URL과 anon key를
    입력합니다.
-6. 저장 기능을 사용하려면 Supabase Auth에서 Anonymous Sign-ins를
+7. 저장 기능을 사용하려면 Supabase Auth에서 Anonymous Sign-ins를
    활성화합니다.
 
 환경변수가 없거나 Supabase에 연결할 수 없을 때는
@@ -75,6 +78,9 @@ npm run audit:pricing
 가격 점검 명령은 기본적으로 읽기 전용이며 공식 출처의 응답과 현재 검증
 상태를 JSON으로 보고합니다. 데이터베이스에 검토 항목을 기록하는 모드는
 서비스 역할 키와 명시적인 쓰기 옵션이 모두 있을 때만 동작합니다.
+자동 요청을 차단하거나 접속 지역에 따라 통화를 바꾸는 공식 가격표는
+30일 유효기간의 수동 검증으로 관리하며, 기간이 끝나면 다시 검토 큐에
+올립니다.
 GitHub Actions의 `Pricing audit` 워크플로는 매주 보고서를 생성하며,
 서비스 역할 키 Secret을 등록한 경우에만 검토 큐에도 결과를 기록합니다.
 
