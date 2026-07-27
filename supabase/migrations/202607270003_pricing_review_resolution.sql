@@ -281,24 +281,28 @@ with reviewed_rates (
       'notion',
       'notion',
       'plus',
+      'monthly',
       'Manual official-source review: $12/member/month or $10/member/month with annual billing. Automated HTML was localized and omitted the monthly USD state.'
     ),
     (
       'notion',
       'notion',
       'business',
+      'monthly',
       'Manual official-source review: $24/member/month or $20/member/month with annual billing. Automated HTML was localized and omitted the monthly USD state.'
     ),
     (
       'slack',
       'slack',
       'pro',
+      'monthly',
       'Official pricing review: $8.75/active user monthly or $7.25/active user monthly with annual billing.'
     ),
     (
       'slack',
       'slack',
       'business-plus',
+      'monthly',
       'Official pricing review: $18/active user monthly or $15/active user monthly with annual billing.'
     )
 ),
