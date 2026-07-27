@@ -91,7 +91,10 @@ import {
   type TokensInputs,
   type WorkspaceInputs,
 } from "@/lib/scenario-types";
-import { getSupabaseBrowserClient } from "@/lib/supabase/client";
+import {
+  getSupabaseBrowserClient,
+  type SupabaseBrowserConfig,
+} from "@/lib/supabase/client";
 import { trackEvent } from "@/lib/telemetry";
 
 type ViewKey =
@@ -1813,8 +1816,10 @@ function RelatedCalculators({
 
 export function OptimizerDashboard({
   initialView = "compare",
+  supabaseConfig = null,
 }: {
   initialView?: DashboardView;
+  supabaseConfig?: SupabaseBrowserConfig | null;
 }) {
   const [activeView, setActiveView] = useState<ViewKey>(initialView);
   const [prices, setPrices] = useState<PriceRecord[]>(FALLBACK_PRICES);
@@ -1832,7 +1837,9 @@ export function OptimizerDashboard({
   const [toast, setToast] = useState<string | null>(null);
   const turnstileRef = useRef<TurnstileGateHandle>(null);
   const copy = VIEW_COPY[activeView];
-  const scenarioConnected = Boolean(getSupabaseBrowserClient());
+  const scenarioConnected = Boolean(
+    supabaseConfig?.url && supabaseConfig.anonKey,
+  );
   const catalogVerifiedAt = useMemo(() => {
     const dates = prices
       .map((price) => price.lastVerifiedAt)
@@ -1883,7 +1890,7 @@ export function OptimizerDashboard({
   }, []);
 
   useEffect(() => {
-    const client = getSupabaseBrowserClient();
+    const client = getSupabaseBrowserClient(supabaseConfig);
     if (!client) return;
 
     let cancelled = false;
@@ -1965,7 +1972,7 @@ export function OptimizerDashboard({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [supabaseConfig]);
 
   useEffect(() => {
     if (!toast) return;
@@ -2026,7 +2033,7 @@ export function OptimizerDashboard({
   };
 
   const loadScenarios = async () => {
-    const client = getSupabaseBrowserClient();
+    const client = getSupabaseBrowserClient(supabaseConfig);
     if (!client) {
       setScenarios([]);
       return;
@@ -2085,7 +2092,7 @@ export function OptimizerDashboard({
     }
     if (scenarioSaving) return;
 
-    const client = getSupabaseBrowserClient();
+    const client = getSupabaseBrowserClient(supabaseConfig);
     if (!client) {
       setToast("Supabase 환경변수를 연결하면 시나리오를 저장할 수 있습니다.");
       return;
@@ -2212,7 +2219,7 @@ export function OptimizerDashboard({
   };
 
   const duplicateScenario = async (scenario: SavedScenario) => {
-    const client = getSupabaseBrowserClient();
+    const client = getSupabaseBrowserClient(supabaseConfig);
     if (!client) return;
 
     try {
@@ -2263,7 +2270,7 @@ export function OptimizerDashboard({
   };
 
   const renameScenario = async (scenario: SavedScenario, name: string) => {
-    const client = getSupabaseBrowserClient();
+    const client = getSupabaseBrowserClient(supabaseConfig);
     if (!client) return;
     const normalizedName = name.trim().slice(0, 120);
     if (!normalizedName) return;
@@ -2287,7 +2294,7 @@ export function OptimizerDashboard({
   };
 
   const deleteScenario = async (scenario: SavedScenario) => {
-    const client = getSupabaseBrowserClient();
+    const client = getSupabaseBrowserClient(supabaseConfig);
     if (!client) return;
 
     const { error } = await client

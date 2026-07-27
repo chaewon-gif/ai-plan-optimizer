@@ -1,25 +1,33 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
-let browserClient: SupabaseClient | null | undefined;
+export type SupabaseBrowserConfig = Readonly<{
+  url: string;
+  anonKey: string;
+}>;
 
-export function getSupabaseBrowserClient() {
-  if (browserClient !== undefined) return browserClient;
+let browserClient: SupabaseClient | null = null;
+let browserClientConfigKey: string | null = null;
 
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+export function getSupabaseBrowserClient(
+  config: SupabaseBrowserConfig | null,
+) {
+  if (typeof window === "undefined" || !config?.url || !config.anonKey) {
+    return null;
+  }
 
-  if (!url || !anonKey) {
-    browserClient = null;
+  const configKey = `${config.url}\n${config.anonKey}`;
+  if (browserClient && browserClientConfigKey === configKey) {
     return browserClient;
   }
 
-  browserClient = createClient(url, anonKey, {
+  browserClient = createClient(config.url, config.anonKey, {
     auth: {
       persistSession: true,
       autoRefreshToken: true,
       detectSessionInUrl: true,
     },
   });
+  browserClientConfigKey = configKey;
 
   return browserClient;
 }
