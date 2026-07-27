@@ -64,3 +64,19 @@ npm test
 
 가격 데이터는 세전 USD 기준이며, 구매 직전에 각 항목의 공식 가격표 링크를
 다시 확인해야 합니다.
+
+## 운영 도구
+
+```bash
+npm run typecheck
+npm run audit:pricing
+```
+
+가격 점검 명령은 기본적으로 읽기 전용이며 공식 출처의 응답과 현재 검증
+상태를 JSON으로 보고합니다. 데이터베이스에 검토 항목을 기록하는 모드는
+서비스 역할 키와 명시적인 쓰기 옵션이 모두 있을 때만 동작합니다.
+GitHub Actions의 `Pricing audit` 워크플로는 매주 보고서를 생성하며,
+서비스 역할 키 Secret을 등록한 경우에만 검토 큐에도 결과를 기록합니다.
+
+SEO, AdSense, Turnstile, Supabase 마이그레이션, 예약 가격 점검과 모니터링
+절차는 [출시·운영 체크리스트](docs/launch-operations.md)를 참고하세요.

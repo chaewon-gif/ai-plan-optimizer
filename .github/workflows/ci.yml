@@ -1,0 +1,93 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      PGDATABASE: postgres
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npx --no-install tsc --noEmit
+
+      - name: Validate Supabase migrations
+        shell: bash
+        run: |
+          psql --set ON_ERROR_STOP=1 <<'SQL'
+          create role anon nologin;
+          create role authenticated nologin;
+          create role service_role nologin;
+          create schema extensions;
+          create schema auth;
+          create table auth.users (
+            id uuid primary key,
+            is_anonymous boolean not null default false,
+            created_at timestamptz not null default now(),
+            last_sign_in_at timestamptz
+          );
+          create function auth.uid()
+          returns uuid
+          language sql
+          stable
+          as 'select null::uuid';
+          SQL
+
+          for migration in supabase/migrations/*.sql; do
+            psql --set ON_ERROR_STOP=1 --file "$migration"
+          done
+
+          if grep -RniE \
+            'disable[[:space:]]+row[[:space:]]+level[[:space:]]+security|grant[[:space:]]+all.*(anon|authenticated)' \
+            supabase/migrations; then
+            echo "Unsafe migration privilege pattern detected."
+            exit 1
+          fi
+
+      - name: Build
+        run: npm run build
+
+      - name: Test
+        run: node --test tests/*.test.mjs

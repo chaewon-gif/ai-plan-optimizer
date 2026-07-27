@@ -1,0 +1,82 @@
+name: Pricing audit
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 0 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pricing-audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Check audit configuration
+        id: configuration
+        shell: bash
+        run: |
+          if [[ -n "$NEXT_PUBLIC_SUPABASE_URL" && -n "$NEXT_PUBLIC_SUPABASE_ANON_KEY" ]]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Add NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY repository secrets to enable the scheduled pricing audit."
+          fi
+
+      - name: Audit official pricing sources
+        if: steps.configuration.outputs.ready == 'true'
+        id: audit
+        shell: bash
+        run: |
+          trigger="ci"
+          if [[ "$GITHUB_EVENT_NAME" == "schedule" ]]; then
+            trigger="scheduled"
+          fi
+
+          arguments=(--pretty --trigger "$trigger")
+          if [[ -n "$SUPABASE_SERVICE_ROLE_KEY" ]]; then
+            arguments+=(--write)
+            echo "Database review-queue writes are enabled." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Read-only audit: SUPABASE_SERVICE_ROLE_KEY is not configured." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+          set +e
+          node scripts/audit-pricing.mjs "${arguments[@]}" > pricing-audit.json
+          status=$?
+          set -e
+
+          cat pricing-audit.json
+          if [[ "$status" -eq 2 ]]; then
+            echo "Official pricing sources need human review; see the attached report." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          exit "$status"
+
+      - name: Upload pricing audit report
+        if: always() && steps.configuration.outputs.ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: pricing-audit-${{ github.run_id }}
+          path: pricing-audit.json
+          if-no-files-found: ignore
+          retention-days: 30

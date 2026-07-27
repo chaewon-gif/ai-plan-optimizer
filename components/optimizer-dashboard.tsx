@@ -30,6 +30,7 @@ import {
   useEffect,
   useId,
   useMemo,
+  useRef,
   useState,
   type ComponentType,
   type ReactNode,
@@ -53,6 +54,10 @@ import {
   type CalculatorGuideView,
 } from "@/components/calculator-guide";
 import { ScenarioWorkspace } from "@/components/scenarios/ScenarioWorkspace";
+import {
+  TurnstileGate,
+  type TurnstileGateHandle,
+} from "@/components/security/TurnstileGate";
 import {
   CATEGORY_LABELS,
   FALLBACK_PRICES,
@@ -87,6 +92,7 @@ import {
   type WorkspaceInputs,
 } from "@/lib/scenario-types";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
+import { trackEvent } from "@/lib/telemetry";
 
 type ViewKey =
   | "compare"
@@ -95,6 +101,8 @@ type ViewKey =
   | "stack"
   | "annual"
   | "sources";
+
+export type DashboardView = ViewKey;
 
 const CALCULATOR_VIEWS: CalculatorGuideView[] = [
   "compare",
@@ -1509,10 +1517,14 @@ function AnnualView({
 
 function SourcesView({
   prices,
+  priceChanges,
   dataMode,
+  verifiedAt,
 }: {
   prices: PriceRecord[];
+  priceChanges: typeof PRICE_CHANGES;
   dataMode: "fallback" | "supabase";
+  verifiedAt: string;
 }) {
   const [category, setCategory] = useState<PriceCategory | "all">("all");
 
@@ -1539,7 +1551,7 @@ function SourcesView({
           </p>
           <div className="mt-3 flex items-end justify-between">
             <p className="font-mono text-xl font-semibold text-[#17221c]">
-              {LAST_VERIFIED_AT}
+              {verifiedAt}
             </p>
             <ShieldCheck className="size-5 text-[#7895e5]" />
           </div>
@@ -1571,7 +1583,7 @@ function SourcesView({
               <div className="hidden items-center gap-2 sm:flex">
                 <RefreshCw className="size-3.5 text-[#809087]" />
                 <span className="text-[11px] text-[#809087]">
-                  2026-07-24 기준
+                  {verifiedAt} 기준
                 </span>
               </div>
             }
@@ -1652,6 +1664,12 @@ function SourcesView({
                       href={price.sourceUrl}
                       target="_blank"
                       rel="noreferrer"
+                      onClick={() =>
+                        trackEvent("official_source_clicked", {
+                          sourceHost: new URL(price.sourceUrl).hostname,
+                          surface: "pricing_catalog",
+                        })
+                      }
                       className="inline-flex items-center gap-1.5 rounded-lg border border-[#dfe5df] bg-white px-3 py-2 text-[11px] font-semibold text-[#3c5b48] transition hover:border-[#9bc9aa] hover:text-[#26794a]"
                     >
                       공식 가격표
@@ -1674,7 +1692,7 @@ function SourcesView({
           title="최근 가격 변경 이력"
         />
         <div className="grid gap-3 md:grid-cols-3">
-          {PRICE_CHANGES.map((change) => (
+          {priceChanges.map((change) => (
             <article
               key={`${change.date}-${change.product}`}
               className="rounded-2xl border border-[#e2e7e3] bg-[#fafbfa] p-4"
@@ -1782,9 +1800,15 @@ function RelatedCalculators({
   );
 }
 
-export function OptimizerDashboard() {
-  const [activeView, setActiveView] = useState<ViewKey>("compare");
+export function OptimizerDashboard({
+  initialView = "compare",
+}: {
+  initialView?: DashboardView;
+}) {
+  const [activeView, setActiveView] = useState<ViewKey>(initialView);
   const [prices, setPrices] = useState<PriceRecord[]>(FALLBACK_PRICES);
+  const [priceChanges, setPriceChanges] =
+    useState<typeof PRICE_CHANGES>(PRICE_CHANGES);
   const [dataMode, setDataMode] = useState<"fallback" | "supabase">("fallback");
   const [workspaceInputs, setWorkspaceInputs] = useState<WorkspaceInputs>(() =>
     cloneSerializable(DEFAULT_WORKSPACE_INPUTS),
@@ -1795,8 +1819,39 @@ export function OptimizerDashboard() {
   const [scenarioPanelOpen, setScenarioPanelOpen] = useState(false);
   const [selectedScenarioIds, setSelectedScenarioIds] = useState<string[]>([]);
   const [toast, setToast] = useState<string | null>(null);
+  const turnstileRef = useRef<TurnstileGateHandle>(null);
   const copy = VIEW_COPY[activeView];
   const scenarioConnected = Boolean(getSupabaseBrowserClient());
+  const catalogVerifiedAt = useMemo(() => {
+    const dates = prices
+      .map((price) => price.lastVerifiedAt)
+      .filter((date) => /^\d{4}-\d{2}-\d{2}$/.test(date))
+      .sort();
+    return dates[0] ?? LAST_VERIFIED_AT;
+  }, [prices]);
+
+  const selectView = (view: ViewKey) => {
+    setActiveView(view);
+    trackEvent("calculator_viewed", {
+      calculator: view,
+      surface: "navigation",
+    });
+
+    const url = new URL(window.location.href);
+    if (view === "compare") {
+      url.searchParams.delete("calculator");
+    } else {
+      url.searchParams.set("calculator", view);
+    }
+    window.history.replaceState(null, "", `${url.pathname}${url.search}`);
+  };
+
+  useEffect(() => {
+    trackEvent("calculator_viewed", {
+      calculator: initialView,
+      surface: initialView === "compare" ? "home" : "url",
+    });
+  }, [initialView]);
 
   useEffect(() => {
     const client = getSupabaseBrowserClient();
@@ -1809,7 +1864,13 @@ export function OptimizerDashboard() {
       .eq("is_published", true)
       .order("provider_name")
       .then(({ data, error }) => {
-        if (cancelled || error || !data?.length) return;
+        if (cancelled) return;
+        if (error || !data?.length) {
+          trackEvent("supabase_fallback", {
+            status: error ? "query_error" : "empty_catalog",
+          });
+          return;
+        }
 
         const mapped = data
           .map((row): PriceRecord | null => {
@@ -1841,7 +1902,27 @@ export function OptimizerDashboard() {
         if (mapped.length) {
           setPrices(mapped);
           setDataMode("supabase");
+          trackEvent("pricing_catalog_loaded", { count: mapped.length });
         }
+      });
+
+    void client
+      .from("published_price_change_feed")
+      .select(
+        "id, provider_name, product_name, summary, effective_at, verified_at",
+      )
+      .order("verified_at", { ascending: false })
+      .limit(6)
+      .then(({ data, error }) => {
+        if (cancelled || error || !data?.length) return;
+        setPriceChanges(
+          data.map((row) => ({
+            date: String(row.effective_at ?? row.verified_at).slice(0, 10),
+            provider: String(row.provider_name),
+            product: String(row.product_name),
+            change: String(row.summary),
+          })),
+        );
       });
 
     return () => {
@@ -1871,7 +1952,11 @@ export function OptimizerDashboard() {
     const userResult = await client.auth.getUser();
     if (userResult.data.user) return userResult.data.user;
 
-    const anonymous = await client.auth.signInAnonymously();
+    const captchaToken = await turnstileRef.current?.requestToken();
+    const anonymous = await client.auth.signInAnonymously(
+      captchaToken ? { options: { captchaToken } } : undefined,
+    );
+    turnstileRef.current?.reset();
     if (anonymous.error || !anonymous.data.user) {
       throw new Error(
         "Supabase에서 익명 로그인을 활성화한 뒤 다시 시도해 주세요.",
@@ -1920,6 +2005,7 @@ export function OptimizerDashboard() {
         .order("updated_at", { ascending: false });
 
       if (error) {
+        trackEvent("scenario_load_failed", { errorKind: "query_error" });
         setToast("저장된 시나리오를 불러오지 못했습니다.");
         return;
       }
@@ -1938,6 +2024,7 @@ export function OptimizerDashboard() {
         ),
       );
     } catch (error) {
+      trackEvent("scenario_load_failed", { errorKind: "auth_or_network" });
       setToast(
         error instanceof Error
           ? error.message
@@ -1949,6 +2036,7 @@ export function OptimizerDashboard() {
   };
 
   const openScenarioWorkspace = () => {
+    trackEvent("scenario_workspace_opened");
     setScenarioPanelOpen(true);
     void loadScenarios();
   };
@@ -1979,7 +2067,7 @@ export function OptimizerDashboard() {
       const capturedAt = new Date().toISOString();
       const priceSnapshot = createPriceSnapshot({
         mode: dataMode,
-        verifiedAt: LAST_VERIFIED_AT,
+        verifiedAt: catalogVerifiedAt,
         capturedAt,
         prices,
         calculatorType,
@@ -2027,6 +2115,10 @@ export function OptimizerDashboard() {
       );
 
       if (error) {
+        trackEvent("scenario_save_failed", {
+          calculator: calculatorType,
+          errorKind: error.code ?? "database_error",
+        });
         setToast(
           "저장하지 못했습니다. Supabase 마이그레이션과 권한을 확인해 주세요.",
         );
@@ -2034,9 +2126,17 @@ export function OptimizerDashboard() {
       }
 
       setToast("입력·결과·가격 버전을 함께 저장했습니다.");
+      trackEvent("scenario_saved", {
+        calculator: calculatorType,
+        storageMode: dataMode,
+      });
       setScenarioPanelOpen(true);
       await loadScenarios();
     } catch (error) {
+      trackEvent("scenario_save_failed", {
+        calculator: activeView,
+        errorKind: "auth_or_network",
+      });
       setToast(
         error instanceof Error
           ? error.message
@@ -2065,7 +2165,7 @@ export function OptimizerDashboard() {
       ...current,
       [calculatorType]: restored,
     }));
-    setActiveView(calculatorType);
+    selectView(calculatorType);
     setScenarioPanelOpen(false);
     setToast(
       scenario.calculationEngineVersion === CALCULATION_ENGINE_VERSION
@@ -2250,7 +2350,7 @@ export function OptimizerDashboard() {
                   <button
                     key={item.id}
                     type="button"
-                    onClick={() => setActiveView(item.id)}
+                    onClick={() => selectView(item.id)}
                     className={`group flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left transition ${
                       active
                         ? "bg-[#18231d] text-white shadow-sm"
@@ -2301,12 +2401,12 @@ export function OptimizerDashboard() {
                 </span>
               </div>
               <p className="mt-3 text-[10px] leading-4.5 text-[#7a867e]">
-                {LAST_VERIFIED_AT}에 공식 가격표 {prices.length}개를
+                {catalogVerifiedAt}에 공식 가격표 {prices.length}개를
                 검증했습니다.
               </p>
               <button
                 type="button"
-                onClick={() => setActiveView("sources")}
+                onClick={() => selectView("sources")}
                 className="mt-3 inline-flex items-center gap-1 text-[10px] font-bold text-[#26794a]"
               >
                 근거 확인
@@ -2328,7 +2428,7 @@ export function OptimizerDashboard() {
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => setActiveView(item.id)}
+                  onClick={() => selectView(item.id)}
                   className={`inline-flex shrink-0 items-center gap-2 rounded-xl border px-3 py-2.5 text-xs font-bold ${
                     active
                       ? "border-[#18231d] bg-[#18231d] text-white"
@@ -2349,7 +2449,7 @@ export function OptimizerDashboard() {
                 {copy.eyebrow}
               </span>
               <span className="text-[10px] font-medium text-[#8a968e]">
-                마지막 가격 검증 {LAST_VERIFIED_AT}
+                마지막 가격 검증 {catalogVerifiedAt}
               </span>
             </div>
             <div className="mt-4 flex flex-col justify-between gap-5 xl:flex-row xl:items-end">
@@ -2372,7 +2472,7 @@ export function OptimizerDashboard() {
                 </div>
                 <button
                   type="button"
-                  onClick={() => setActiveView("sources")}
+                  onClick={() => selectView("sources")}
                   className="flex size-12 items-center justify-center rounded-xl border border-[#dfe5df] bg-white text-[#5b6a61] shadow-sm transition hover:border-[#afcdb8] hover:text-[#26794a]"
                   aria-label="가격 데이터 보기"
                 >
@@ -2419,7 +2519,12 @@ export function OptimizerDashboard() {
             />
           ) : null}
           {activeView === "sources" ? (
-            <SourcesView prices={prices} dataMode={dataMode} />
+            <SourcesView
+              prices={prices}
+              priceChanges={priceChanges}
+              dataMode={dataMode}
+              verifiedAt={catalogVerifiedAt}
+            />
           ) : null}
 
           {isCalculatorView(activeView) ? (
@@ -2433,7 +2538,7 @@ export function OptimizerDashboard() {
 
           <RelatedCalculators
             activeView={activeView}
-            onSelect={setActiveView}
+            onSelect={selectView}
           />
 
           <footer className="mt-10 flex flex-col gap-3 border-t border-[#dfe5df] pt-5 text-[10px] leading-5 text-[#89948d] sm:flex-row sm:items-center sm:justify-between">
@@ -2443,7 +2548,7 @@ export function OptimizerDashboard() {
             </p>
             <button
               type="button"
-              onClick={() => setActiveView("sources")}
+              onClick={() => selectView("sources")}
               className="inline-flex items-center gap-1.5 font-bold text-[#4a6253]"
             >
               <CircleDollarSign className="size-3.5" />
@@ -2467,6 +2572,8 @@ export function OptimizerDashboard() {
         onRename={(scenario, name) => void renameScenario(scenario, name)}
         onDelete={(scenario) => void deleteScenario(scenario)}
       />
+
+      <TurnstileGate ref={turnstileRef} />
 
       {toast ? (
         <div
